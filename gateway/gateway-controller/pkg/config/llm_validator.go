@@ -418,6 +418,110 @@ func (v *LLMValidator) validatePolicyListExclusivity(globalPolicies *[]api.Polic
 	return nil
 }
 
+// upstreamAuthFields normalizes the two structurally-identical generated
+// upstream-auth shapes - LlmProvider's upstream.auth (an anonymous inline
+// struct in generated.go, since its OpenAPI schema is inlined rather than
+// $ref'd) and the standalone LLMUpstreamAuth type used by LlmProxy's
+// provider/additionalProviders auth - so the auth validation rules below
+// only need to be written once instead of once per call site.
+type upstreamAuthFields struct {
+	authType string
+	header   *string
+	value    *string
+
+	// policyName/policyVersion/policyParams are the generic override/bucket
+	// fields. policyName and policyVersion apply to any authType;
+	// policyParams is the generic params bucket - see
+	// validateUpstreamAuthFields for the exact rules. There is no longer a
+	// deprecated typed-field fallback for oauth2 (only header/value, for
+	// api-key, kept it) - oauth2 configs never shipped against the old
+	// oauth2* fields, so there was nothing to stay backward compatible
+	// with when they were removed.
+	policyName    *string
+	policyVersion *string
+	policyParams  *map[string]interface{}
+}
+
+// validateUpstreamAuthFields applies the auth validation rules shared by
+// upstream.auth (LlmProvider, via validateUpstreamWithAuth), LLMUpstreamAuth
+// (LlmProxy, via validateLLMUpstreamAuth), and MCPProxyConfigData's upstream
+// auth (via MCPValidator.validateUpstream) - a package-level function
+// (not a method) since none of these callers share a validator receiver.
+// fieldPrefix must already include the trailing ".auth" segment.
+func validateUpstreamAuthFields(fieldPrefix string, f upstreamAuthFields) []ValidationError {
+	var errors []ValidationError
+
+	if f.authType == "" {
+		return append(errors, ValidationError{
+			Field:   fieldPrefix + ".type",
+			Message: "Auth type is required",
+		})
+	}
+	if f.authType != "api-key" && f.authType != "oauth2" && f.authType != "other" {
+		return append(errors, ValidationError{
+			Field:   fieldPrefix + ".type",
+			Message: "Auth type must be 'api-key', 'oauth2', or 'other'",
+		})
+	}
+
+	if f.policyVersion != nil && *f.policyVersion != "" && !majorVersionPattern.MatchString(*f.policyVersion) {
+		errors = append(errors, ValidationError{
+			Field:   fieldPrefix + ".policyVersion",
+			Message: "Auth policyVersion must be major-only (e.g. 'v1')",
+		})
+	}
+
+	// "oauth2"/"other" have no typed fields at all - policyParams is
+	// mandatory for both. "other" additionally has no built-in default
+	// policy, so policyName is mandatory too; "oauth2" defaults to
+	// oauth2-generator when policyName is omitted.
+	if f.authType == "oauth2" || f.authType == "other" {
+		if f.authType == "other" && (f.policyName == nil || strings.TrimSpace(*f.policyName) == "") {
+			errors = append(errors, ValidationError{
+				Field:   fieldPrefix + ".policyName",
+				Message: "Auth policyName is required when auth type is 'other'",
+			})
+		}
+		if f.policyParams == nil {
+			errors = append(errors, ValidationError{
+				Field:   fieldPrefix + ".policyParams",
+				Message: fmt.Sprintf("Auth policyParams is required when auth type is '%s'", f.authType),
+			})
+		}
+		return errors
+	}
+
+	// type is api-key: header/value (deprecated) and policyParams are
+	// mutually exclusive - configuring both is ambiguous about which one
+	// the transformer should honor, so it's rejected outright rather than
+	// silently preferring one.
+	hasLegacyApiKeyFields := (f.header != nil && *f.header != "") || (f.value != nil && *f.value != "")
+	if f.policyParams != nil && hasLegacyApiKeyFields {
+		errors = append(errors, ValidationError{
+			Field:   fieldPrefix + ".policyParams",
+			Message: "Auth policyParams cannot be combined with the deprecated 'header'/'value' fields - configure one or the other",
+		})
+	}
+	if f.policyParams != nil {
+		return errors
+	}
+
+	if f.header == nil || *f.header == "" {
+		errors = append(errors, ValidationError{
+			Field:   fieldPrefix + ".header",
+			Message: "Auth header is required when api-key auth type is set and policyParams is omitted",
+		})
+	}
+	if f.value == nil || *f.value == "" {
+		errors = append(errors, ValidationError{
+			Field:   fieldPrefix + ".value",
+			Message: "Auth value is required when api-key auth type is set and policyParams is omitted",
+		})
+	}
+
+	return errors
+}
+
 // validateUpstreamWithAuth validates an UpstreamWithAuth configuration. The upstream may specify
 // either a direct `url` or a `ref` to one of the provided upstream definitions (exactly one).
 func (v *LLMValidator) validateUpstreamWithAuth(fieldPrefix string,
@@ -477,34 +581,15 @@ func (v *LLMValidator) validateUpstreamWithAuth(fieldPrefix string,
 	// Validate auth if present
 	if upstream.Auth != nil {
 		auth := upstream.Auth
-		// Validate 'type'
-		if auth.Type == "" {
-			errors = append(errors, ValidationError{
-				Field:   fmt.Sprintf("%s.auth.type", fieldPrefix),
-				Message: "Auth type is required",
-			})
-		} else if auth.Type != "api-key" {
-			errors = append(errors, ValidationError{
-				Field:   fmt.Sprintf("%s.auth.type", fieldPrefix),
-				Message: "Auth type must be 'api-key'",
-			})
+		fields := upstreamAuthFields{
+			authType:      string(auth.Type),
+			header:        auth.Header,
+			value:         auth.Value,
+			policyName:    auth.PolicyName,
+			policyVersion: auth.PolicyVersion,
+			policyParams:  auth.PolicyParams,
 		}
-
-		// If type is api-key, header and value should also be present
-		if auth.Type == "api-key" {
-			if auth.Header == nil || *auth.Header == "" {
-				errors = append(errors, ValidationError{
-					Field:   fmt.Sprintf("%s.auth.header", fieldPrefix),
-					Message: "Auth header is required when api-key auth type is set",
-				})
-			}
-			if auth.Value == nil || *auth.Value == "" {
-				errors = append(errors, ValidationError{
-					Field:   fmt.Sprintf("%s.auth.value", fieldPrefix),
-					Message: "Auth value is required when api-key auth type is set",
-				})
-			}
-		}
+		errors = append(errors, validateUpstreamAuthFields(fieldPrefix+".auth", fields)...)
 	}
 
 	return errors
@@ -695,34 +780,20 @@ func (v *LLMValidator) validateLLMProxyTransformer(fieldPrefix string, transform
 	return errors
 }
 
+// validateLLMUpstreamAuth validates an LlmProxy's provider/additionalProviders
+// auth (LLMUpstreamAuth) - the proxy-side counterpart to
+// validateUpstreamWithAuth's LlmProvider upstream.auth handling. auth must be
+// non-nil; both call sites already guard on that before calling in.
 func (v *LLMValidator) validateLLMUpstreamAuth(fieldPrefix string, auth *api.LLMUpstreamAuth) []ValidationError {
-	var errors []ValidationError
-	if auth.Type == "" {
-		errors = append(errors, ValidationError{
-			Field:   fieldPrefix + ".type",
-			Message: "Auth type is required",
-		})
-	} else if auth.Type != api.LLMUpstreamAuthTypeApiKey {
-		errors = append(errors, ValidationError{
-			Field:   fieldPrefix + ".type",
-			Message: "Auth type must be 'api-key'",
-		})
+	fields := upstreamAuthFields{
+		authType:      string(auth.Type),
+		header:        auth.Header,
+		value:         auth.Value,
+		policyName:    auth.PolicyName,
+		policyVersion: auth.PolicyVersion,
+		policyParams:  auth.PolicyParams,
 	}
-	if auth.Type == api.LLMUpstreamAuthTypeApiKey {
-		if auth.Header == nil || *auth.Header == "" {
-			errors = append(errors, ValidationError{
-				Field:   fieldPrefix + ".header",
-				Message: "Auth header is required when api-key auth type is set",
-			})
-		}
-		if auth.Value == nil || *auth.Value == "" {
-			errors = append(errors, ValidationError{
-				Field:   fieldPrefix + ".value",
-				Message: "Auth value is required when api-key auth type is set",
-			})
-		}
-	}
-	return errors
+	return validateUpstreamAuthFields(fieldPrefix, fields)
 }
 
 // validateAccessControl validates access control configuration

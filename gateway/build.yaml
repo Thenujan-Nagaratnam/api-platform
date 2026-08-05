@@ -94,3 +94,7 @@ policies:
     gomodule: github.com/wso2/gateway-controllers/policies/word-count-guardrail@v1
   - name: aws-authentication
     gomodule: github.com/wso2/gateway-controllers/policies/aws-authentication@v0
+  - name: oauth2-generator
+    filePath: ./dev-policies/oauth2-generator
+  - name: azure-managed-identity
+    filePath: ./dev-policies/azure-managed-identity

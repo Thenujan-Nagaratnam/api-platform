@@ -1985,9 +1985,12 @@ func TestTransformProvider_WithUpstreamAuth(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: &upstreamURL,
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: &authHeader,
@@ -2018,6 +2021,224 @@ func TestTransformProvider_WithUpstreamAuth(t *testing.T) {
 		}
 		assert.True(t, found, "operation %s %s should include upstream auth policy", op.EffectiveMethod(), op.EffectivePath())
 	}
+}
+
+func TestTransformProvider_WithOAuth2UpstreamAuth(t *testing.T) {
+	store := storage.NewConfigStore()
+	db := newTestMockDB()
+	routerConfig := &config.RouterConfig{
+		ListenerPort: 8080,
+	}
+	transformer := NewLLMProviderTransformer(store, db, routerConfig, newTestPolicyVersionResolver())
+
+	template := &models.StoredLLMProviderTemplate{
+		UUID: "0000-template-1-0000-000000000000",
+		Configuration: api.LLMProviderTemplate{
+			Metadata: api.Metadata{Name: "openai"},
+			Spec:     api.LLMProviderTemplateData{},
+		},
+	}
+	db.SaveLLMProviderTemplate(template)
+	err := store.AddTemplate(template)
+	require.NoError(t, err)
+
+	upstreamURL := "https://api.openai.com"
+	tokenEndpoint := "https://idp.example.com/oauth2/token"
+	clientID := "gateway-client"
+	clientSecret := "s3cr3t"
+	purgeStatusCodes := []int{401, 403}
+	provider := &api.LLMProviderConfiguration{
+		Metadata: api.Metadata{Name: "openai-provider-oauth2"},
+		Spec: api.LLMProviderConfigData{
+			DisplayName: "OpenAI Provider (OAuth2)",
+			Version:     "1.0.0",
+			Template:    "openai",
+			Upstream: api.LLMProviderConfigData_Upstream{
+				Url: &upstreamURL,
+				Auth: &struct {
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+				}{
+					Type: api.LLMProviderConfigDataUpstreamAuthTypeOauth2,
+					PolicyParams: &map[string]interface{}{
+						"tokenEndpoint":         tokenEndpoint,
+						"clientId":              clientID,
+						"clientSecret":          clientSecret,
+						"tokenPurgeStatusCodes": purgeStatusCodes,
+					},
+				},
+			},
+			AccessControl: api.LLMAccessControl{
+				Mode: api.AllowAll,
+			},
+		},
+	}
+
+	output := &api.RestAPI{}
+	result, err := transformer.Transform(provider, output)
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+
+	require.NotEmpty(t, result.Spec.Operations)
+	for _, op := range result.Spec.Operations {
+		require.NotNil(t, op.Policies)
+		found := false
+		var foundParams *map[string]interface{}
+		for _, p := range *op.Policies {
+			if p.Name == constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME {
+				found = true
+				foundParams = p.Params
+				break
+			}
+		}
+		assert.True(t, found, "operation %s %s should include the oauth2 policy", op.EffectiveMethod(), op.EffectivePath())
+		require.NotNil(t, foundParams)
+		// policyParams is forwarded verbatim - no CRD-level defaulting of
+		// grantType/clientAuthMethod anymore, that's the oauth2-generator
+		// policy's own responsibility now (see its GetPolicy).
+		assert.Equal(t, tokenEndpoint, (*foundParams)["tokenEndpoint"])
+		assert.Equal(t, clientID, (*foundParams)["clientId"])
+		assert.Equal(t, clientSecret, (*foundParams)["clientSecret"])
+		assert.Equal(t, purgeStatusCodes, (*foundParams)["tokenPurgeStatusCodes"], "policyParams should reach the policy unchanged")
+	}
+}
+
+func TestTransformProvider_WithOAuth2PasswordGrant(t *testing.T) {
+	store := storage.NewConfigStore()
+	db := newTestMockDB()
+	routerConfig := &config.RouterConfig{ListenerPort: 8080}
+	transformer := NewLLMProviderTransformer(store, db, routerConfig, newTestPolicyVersionResolver())
+
+	template := &models.StoredLLMProviderTemplate{
+		UUID: "0000-template-1-0000-000000000000",
+		Configuration: api.LLMProviderTemplate{
+			Metadata: api.Metadata{Name: "openai"},
+			Spec:     api.LLMProviderTemplateData{},
+		},
+	}
+	db.SaveLLMProviderTemplate(template)
+	err := store.AddTemplate(template)
+	require.NoError(t, err)
+
+	upstreamURL := "https://api.openai.com"
+	tokenEndpoint := "https://legacy-idp.example.com/oauth2/token"
+	clientID := "gateway-client"
+	clientSecret := "s3cr3t"
+	username := "resource-owner"
+	password := "hunter2"
+	provider := &api.LLMProviderConfiguration{
+		Metadata: api.Metadata{Name: "openai-provider-oauth2-password"},
+		Spec: api.LLMProviderConfigData{
+			DisplayName: "OpenAI Provider (OAuth2 password grant)",
+			Version:     "1.0.0",
+			Template:    "openai",
+			Upstream: api.LLMProviderConfigData_Upstream{
+				Url: &upstreamURL,
+				Auth: &struct {
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+				}{
+					Type: api.LLMProviderConfigDataUpstreamAuthTypeOauth2,
+					PolicyParams: &map[string]interface{}{
+						"grantType":     "password",
+						"tokenEndpoint": tokenEndpoint,
+						"clientId":      clientID,
+						"clientSecret":  clientSecret,
+						"username":      username,
+						"password":      password,
+					},
+				},
+			},
+			AccessControl: api.LLMAccessControl{
+				Mode: api.AllowAll,
+			},
+		},
+	}
+
+	output := &api.RestAPI{}
+	result, err := transformer.Transform(provider, output)
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+
+	require.NotEmpty(t, result.Spec.Operations)
+	for _, op := range result.Spec.Operations {
+		require.NotNil(t, op.Policies)
+		var foundParams *map[string]interface{}
+		for _, p := range *op.Policies {
+			if p.Name == constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME {
+				foundParams = p.Params
+				break
+			}
+		}
+		require.NotNil(t, foundParams)
+		assert.Equal(t, "password", (*foundParams)["grantType"])
+		assert.Equal(t, username, (*foundParams)["username"])
+		assert.Equal(t, password, (*foundParams)["password"])
+	}
+}
+
+// TestTransformProvider_WithOAuth2UpstreamAuth_MissingPolicyParams locks in
+// the only CRD-level requirement left for type: oauth2 - policyParams itself
+// must be present. There is no more granular validation of its contents at
+// this layer (tokenEndpoint/clientId/clientSecret/grantType/
+// clientAuthMethod, previously validated here via the now-removed typed
+// oauth2* fields) - policyParams is forwarded to the oauth2-generator policy
+// verbatim, and that policy validates its own contents at GetPolicy time.
+func TestTransformProvider_WithOAuth2UpstreamAuth_MissingPolicyParams(t *testing.T) {
+	store := storage.NewConfigStore()
+	db := newTestMockDB()
+	routerConfig := &config.RouterConfig{ListenerPort: 8080}
+	transformer := NewLLMProviderTransformer(store, db, routerConfig, newTestPolicyVersionResolver())
+
+	template := &models.StoredLLMProviderTemplate{
+		UUID: "0000-template-1-0000-000000000000",
+		Configuration: api.LLMProviderTemplate{
+			Metadata: api.Metadata{Name: "openai"},
+			Spec:     api.LLMProviderTemplateData{},
+		},
+	}
+	db.SaveLLMProviderTemplate(template)
+	err := store.AddTemplate(template)
+	require.NoError(t, err)
+
+	upstreamURL := "https://api.openai.com"
+	provider := &api.LLMProviderConfiguration{
+		Metadata: api.Metadata{Name: "openai-provider-oauth2-invalid"},
+		Spec: api.LLMProviderConfigData{
+			DisplayName: "OpenAI Provider (OAuth2, invalid)",
+			Version:     "1.0.0",
+			Template:    "openai",
+			Upstream: api.LLMProviderConfigData_Upstream{
+				Url: &upstreamURL,
+				Auth: &struct {
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+				}{
+					Type: api.LLMProviderConfigDataUpstreamAuthTypeOauth2,
+					// PolicyParams deliberately omitted
+				},
+			},
+			AccessControl: api.LLMAccessControl{Mode: api.AllowAll},
+		},
+	}
+
+	output := &api.RestAPI{}
+	result, err := transformer.Transform(provider, output)
+	assert.Error(t, err)
+	assert.Nil(t, result)
+	assert.Contains(t, err.Error(), "policyParams")
 }
 
 func TestTransformProxy_WithUpstreamAuth(t *testing.T) {
@@ -2110,6 +2331,212 @@ func TestTransformProxy_WithUpstreamAuth(t *testing.T) {
 			}
 		}
 		assert.True(t, found, "operation %s %s should include upstream auth policy", op.EffectiveMethod(), op.EffectivePath())
+	}
+}
+
+func TestTransformProxy_WithOAuth2UpstreamAuth(t *testing.T) {
+	store := storage.NewConfigStore()
+	db := newTestMockDB()
+	routerConfig := &config.RouterConfig{ListenerPort: 8080}
+	transformer := NewLLMProviderTransformer(store, db, routerConfig, newTestPolicyVersionResolver())
+
+	template := &models.StoredLLMProviderTemplate{
+		UUID: "0000-template-1-0000-000000000000",
+		Configuration: api.LLMProviderTemplate{
+			Metadata: api.Metadata{Name: "openai"},
+			Spec:     api.LLMProviderTemplateData{},
+		},
+	}
+	db.SaveLLMProviderTemplate(template)
+	err := store.AddTemplate(template)
+	require.NoError(t, err)
+
+	upstreamURL := "https://api.openai.com"
+	provider := &api.LLMProviderConfiguration{
+		Metadata: api.Metadata{Name: "openai-provider-oauth2-proxy"},
+		Spec: api.LLMProviderConfigData{
+			DisplayName: "OpenAI Provider",
+			Version:     "v1.0",
+			Template:    "openai",
+			Upstream: api.LLMProviderConfigData_Upstream{
+				Url: &upstreamURL,
+			},
+			AccessControl: api.LLMAccessControl{Mode: api.AllowAll},
+		},
+	}
+
+	providerOut := &api.RestAPI{}
+	providerAPI, err := transformer.Transform(provider, providerOut)
+	require.NoError(t, err)
+	require.NotNil(t, providerAPI)
+
+	storedProvider := &models.StoredConfig{
+		UUID:                "0000-prov-cfg-2-0000-000000000000",
+		Kind:                string(api.LLMProviderConfigurationKindLlmProvider),
+		Handle:              "openai-provider-oauth2-proxy",
+		DisplayName:         "OpenAI Provider",
+		Version:             "v1.0",
+		Configuration:       *providerAPI,
+		SourceConfiguration: *provider,
+		DesiredState:        models.StateDeployed,
+		Origin:              models.OriginGatewayAPI,
+	}
+	db.SaveConfig(storedProvider)
+	err = store.Add(storedProvider)
+	require.NoError(t, err)
+
+	tokenEndpoint := "https://idp.example.com/oauth2/token"
+	clientID := "proxy-client"
+	clientSecret := "proxy-secret"
+	purgeStatusCodes := []int{401, 403}
+	proxy := &api.LLMProxyConfiguration{
+		Metadata: api.Metadata{Name: "openai-proxy-oauth2"},
+		Spec: api.LLMProxyConfigData{
+			DisplayName: "OpenAI Proxy (OAuth2)",
+			Version:     "v1.0",
+			Provider: api.LLMProxyProvider{
+				Id: "openai-provider-oauth2-proxy",
+				Auth: &api.LLMUpstreamAuth{
+					Type: api.LLMUpstreamAuthTypeOauth2,
+					PolicyParams: &map[string]interface{}{
+						"tokenEndpoint":         tokenEndpoint,
+						"clientId":              clientID,
+						"clientSecret":          clientSecret,
+						"tokenPurgeStatusCodes": purgeStatusCodes,
+					},
+				},
+			},
+		},
+	}
+
+	output := &api.RestAPI{}
+	result, err := transformer.Transform(proxy, output)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+
+	require.NotEmpty(t, result.Spec.Operations)
+	for _, op := range result.Spec.Operations {
+		require.NotNil(t, op.Policies)
+		found := false
+		var foundParams *map[string]interface{}
+		for _, p := range *op.Policies {
+			if p.Name == constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME {
+				found = true
+				foundParams = p.Params
+				break
+			}
+		}
+		assert.True(t, found, "operation %s %s should include the oauth2 policy", op.EffectiveMethod(), op.EffectivePath())
+		require.NotNil(t, foundParams)
+		assert.Equal(t, []int{401, 403}, (*foundParams)["tokenPurgeStatusCodes"], "oauth2TokenPurgeStatusCodes should reach the policy params unchanged via the LlmProxy path too")
+	}
+}
+
+// TestTransformProxy_WithOAuth2PasswordGrantScope locks in that policyParams
+// (including a password grant and a nested "params" map) reaches the built
+// policy params verbatim via the LlmProxy path (LLMUpstreamAuth), not just
+// via LlmProvider's upstream.auth - buildLegacyOrGenericPolicy is shared
+// code, but nothing exercised this combination through the proxy call site
+// before.
+func TestTransformProxy_WithOAuth2PasswordGrantScope(t *testing.T) {
+	store := storage.NewConfigStore()
+	db := newTestMockDB()
+	routerConfig := &config.RouterConfig{ListenerPort: 8080}
+	transformer := NewLLMProviderTransformer(store, db, routerConfig, newTestPolicyVersionResolver())
+
+	template := &models.StoredLLMProviderTemplate{
+		UUID: "0000-template-1-0000-000000000000",
+		Configuration: api.LLMProviderTemplate{
+			Metadata: api.Metadata{Name: "openai"},
+			Spec:     api.LLMProviderTemplateData{},
+		},
+	}
+	db.SaveLLMProviderTemplate(template)
+	err := store.AddTemplate(template)
+	require.NoError(t, err)
+
+	upstreamURL := "https://api.openai.com"
+	provider := &api.LLMProviderConfiguration{
+		Metadata: api.Metadata{Name: "openai-provider-oauth2-proxy-password"},
+		Spec: api.LLMProviderConfigData{
+			DisplayName: "OpenAI Provider",
+			Version:     "v1.0",
+			Template:    "openai",
+			Upstream: api.LLMProviderConfigData_Upstream{
+				Url: &upstreamURL,
+			},
+			AccessControl: api.LLMAccessControl{Mode: api.AllowAll},
+		},
+	}
+
+	providerOut := &api.RestAPI{}
+	providerAPI, err := transformer.Transform(provider, providerOut)
+	require.NoError(t, err)
+	require.NotNil(t, providerAPI)
+
+	storedProvider := &models.StoredConfig{
+		UUID:                "0000-prov-cfg-3-0000-000000000000",
+		Kind:                string(api.LLMProviderConfigurationKindLlmProvider),
+		Handle:              "openai-provider-oauth2-proxy-password",
+		DisplayName:         "OpenAI Provider",
+		Version:             "v1.0",
+		Configuration:       *providerAPI,
+		SourceConfiguration: *provider,
+		DesiredState:        models.StateDeployed,
+		Origin:              models.OriginGatewayAPI,
+	}
+	db.SaveConfig(storedProvider)
+	err = store.Add(storedProvider)
+	require.NoError(t, err)
+
+	tokenEndpoint := "https://idp.example.com/oauth2/token"
+	clientID := "proxy-client"
+	clientSecret := "proxy-secret"
+	username := "resource-owner"
+	password := "hunter2"
+	proxy := &api.LLMProxyConfiguration{
+		Metadata: api.Metadata{Name: "openai-proxy-oauth2-password"},
+		Spec: api.LLMProxyConfigData{
+			DisplayName: "OpenAI Proxy (OAuth2 password grant)",
+			Version:     "v1.0",
+			Provider: api.LLMProxyProvider{
+				Id: "openai-provider-oauth2-proxy-password",
+				Auth: &api.LLMUpstreamAuth{
+					Type: api.LLMUpstreamAuthTypeOauth2,
+					PolicyParams: &map[string]interface{}{
+						"grantType":     "password",
+						"tokenEndpoint": tokenEndpoint,
+						"clientId":      clientID,
+						"clientSecret":  clientSecret,
+						"username":      username,
+						"password":      password,
+						"params":        map[string]string{"scope": "read write"},
+					},
+				},
+			},
+		},
+	}
+
+	output := &api.RestAPI{}
+	result, err := transformer.Transform(proxy, output)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+
+	require.NotEmpty(t, result.Spec.Operations)
+	for _, op := range result.Spec.Operations {
+		require.NotNil(t, op.Policies)
+		var foundParams *map[string]interface{}
+		for _, p := range *op.Policies {
+			if p.Name == constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME {
+				foundParams = p.Params
+				break
+			}
+		}
+		require.NotNil(t, foundParams)
+		assert.Equal(t, "password", (*foundParams)["grantType"])
+		assert.Equal(t, username, (*foundParams)["username"])
+		assert.Equal(t, password, (*foundParams)["password"])
+		assert.Equal(t, map[string]string{"scope": "read write"}, (*foundParams)["params"])
 	}
 }
 

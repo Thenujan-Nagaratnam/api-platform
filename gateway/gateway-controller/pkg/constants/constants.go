@@ -138,11 +138,33 @@ const (
 	WEBSUB_HUB_DYNAMIC_HTTPS_PORT  = 8445
 
 	// LLM Transformer constants
+	//
+	// UPSTREAM_AUTH_APIKEY_POLICY_NAME and UPSTREAM_AUTH_OAUTH2_POLICY_NAME
+	// are defaults, not hard-wired: upstream.auth.policyName overrides
+	// either one (e.g. to point at a fork or a newer major version), and
+	// upstream.auth.type: other attaches any named policy with no default
+	// at all - see buildLegacyOrGenericPolicy (llm_transformer.go) and the
+	// mirrored switch in mcp_transformer.go.
 	UPSTREAM_AUTH_APIKEY_POLICY_NAME   = "set-headers"
 	UPSTREAM_AUTH_APIKEY_POLICY_PARAMS = "request:\n" +
 		"  headers:\n" +
 		"    - name: '%s'\n" +
 		"      value: '%s'\n"
+	// UPSTREAM_AUTH_OAUTH2_POLICY_NAME is the oauth2-generator policy
+	// attached when upstream.auth.type is oauth2. Renamed from
+	// upstream-oauth2-authentication (v0.8.0 -> oauth2-generator v1.0.0):
+	// the policy grew a second, non-OAuth2 auth path (a directly-supplied
+	// static token), so its name no longer fit. The policy is grant-type
+	// agnostic (grantType is a param, defaulting to client_credentials —
+	// the only grant currently implemented); this constant names the
+	// policy, not a specific grant. Unlike api-key (UPSTREAM_AUTH_APIKEY_POLICY_NAME),
+	// oauth2 has no typed-field fallback at all - upstream.auth.policyParams
+	// is always required and forwarded to this policy verbatim (see
+	// buildLegacyOrGenericPolicy's "other"-like handling of oauth2 in
+	// llm_transformer.go/mcp_transformer.go); the old typed oauth2* fields
+	// were removed entirely rather than deprecated, since no shipped config
+	// ever used them.
+	UPSTREAM_AUTH_OAUTH2_POLICY_NAME = "oauth2-generator"
 	PROXY_HOST__HEADER_POLICY_NAME   = "host-rewrite"
 	PROXY_HOST__HEADER_POLICY_PARAMS = "host: '%s'\n"
 

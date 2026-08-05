@@ -94,6 +94,61 @@ func (t *LLMProviderTransformer) resolvePolicyVersion(name string) (string, erro
 	return t.policyVersionResolver.Resolve(name)
 }
 
+// resolvePolicyVersionOverride resolves name's version, honoring an optional
+// caller-requested override (upstream.auth.policyVersion - see
+// buildLegacyOrGenericPolicy). If override is nil/empty, behaves exactly
+// like resolvePolicyVersion (today's default: eagerly resolve to the
+// highest loaded major). If non-empty, it must match what
+// resolvePolicyVersion(name) returns - today's build system loads at most
+// one version per policy name into a gateway image (see
+// NewLoadedPolicyVersionResolver), so an override can only ever pin to that
+// same version or fail loudly; it can't yet select among multiple
+// simultaneously-loaded majors of the same policy.
+func (t *LLMProviderTransformer) resolvePolicyVersionOverride(name string, override *string) (string, error) {
+	resolved, err := t.resolvePolicyVersion(name)
+	if err != nil {
+		return "", err
+	}
+	if override == nil {
+		return resolved, nil
+	}
+	trimmed := strings.TrimSpace(*override)
+	if trimmed == "" || trimmed == resolved {
+		return resolved, nil
+	}
+	return "", fmt.Errorf("policy '%s' version '%s' was requested, but this gateway build only has '%s' loaded", name, trimmed, resolved)
+}
+
+// buildLegacyOrGenericPolicy builds the api.Policy to attach for an
+// upstream.auth of type api-key (the only type with a deprecated
+// typed-field fallback left - oauth2 never shipped against typed fields, so
+// it always requires policyParams and is built directly in each switch,
+// same as "other"). policyName/policyVersion/policyParams are the generic
+// override/bucket fields; see resolveUpstreamAuthPolicyName/
+// resolveUpstreamAuthPolicyParams (commonutils.go) for exactly how they
+// interact with defaultPolicyName and buildLegacyParams (the deprecated
+// header/value fallback).
+func (t *LLMProviderTransformer) buildLegacyOrGenericPolicy(
+	defaultPolicyName string,
+	policyName, policyVersion *string,
+	policyParams *map[string]interface{},
+	buildLegacyParams func() (map[string]interface{}, error),
+) (*api.Policy, error) {
+	name := resolveUpstreamAuthPolicyName(policyName, defaultPolicyName)
+
+	params, err := resolveUpstreamAuthPolicyParams(policyParams, buildLegacyParams)
+	if err != nil {
+		return nil, err
+	}
+
+	version, err := t.resolvePolicyVersionOverride(name, policyVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	return &api.Policy{Name: name, Version: version, Params: &params}, nil
+}
+
 func (t *LLMProviderTransformer) getTemplateByHandle(handle string) (*models.StoredLLMProviderTemplate, error) {
 	return t.db.GetLLMProviderTemplateByHandle(handle)
 }
@@ -423,23 +478,54 @@ func (t *LLMProviderTransformer) transformProvider(provider *api.LLMProviderConf
 	upstream := provider.Spec.Upstream
 	var upstreamAuthPolicy *api.Policy
 	if upstream.Auth != nil {
-		switch upstream.Auth.Type {
+		auth := upstream.Auth
+		switch auth.Type {
 		case api.LLMProviderConfigDataUpstreamAuthTypeApiKey:
-			// Add API Key auth policy at API level
-			params, err := GetUpstreamAuthApikeyPolicyParams(*upstream.Auth.Header, *upstream.Auth.Value)
-			if err != nil {
-				return nil, fmt.Errorf("failed to build upstream auth params: %w", err)
-			}
-			policyVersion, err := t.resolvePolicyVersion(constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME)
+			pol, err := t.buildLegacyOrGenericPolicy(
+				constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME,
+				auth.PolicyName, auth.PolicyVersion, auth.PolicyParams,
+				func() (map[string]interface{}, error) {
+					if auth.Header == nil || *auth.Header == "" {
+						return nil, fmt.Errorf("upstream.auth.header is required")
+					}
+					if auth.Value == nil || *auth.Value == "" {
+						return nil, fmt.Errorf("upstream.auth.value is required")
+					}
+					return GetUpstreamAuthApikeyPolicyParams(*auth.Header, *auth.Value)
+				},
+			)
 			if err != nil {
 				return nil, err
 			}
-			mh := api.Policy{
-				Name:    constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME,
-				Version: policyVersion, Params: &params}
-			upstreamAuthPolicy = &mh
+			upstreamAuthPolicy = pol
+		case api.LLMProviderConfigDataUpstreamAuthTypeOauth2:
+			// No typed-field fallback - oauth2 never shipped against the old
+			// oauth2* fields, so policyParams is always required (enforced
+			// by validateUpstreamAuthFields before this ever runs).
+			if auth.PolicyParams == nil {
+				return nil, fmt.Errorf("upstream.auth.policyParams is required when type is 'oauth2'")
+			}
+			name := resolveUpstreamAuthPolicyName(auth.PolicyName, constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME)
+			version, err := t.resolvePolicyVersionOverride(name, auth.PolicyVersion)
+			if err != nil {
+				return nil, err
+			}
+			upstreamAuthPolicy = &api.Policy{Name: name, Version: version, Params: auth.PolicyParams}
+		case api.LLMProviderConfigDataUpstreamAuthTypeOther:
+			if auth.PolicyName == nil || strings.TrimSpace(*auth.PolicyName) == "" {
+				return nil, fmt.Errorf("upstream.auth.policyName is required when type is 'other'")
+			}
+			if auth.PolicyParams == nil {
+				return nil, fmt.Errorf("upstream.auth.policyParams is required when type is 'other'")
+			}
+			name := strings.TrimSpace(*auth.PolicyName)
+			version, err := t.resolvePolicyVersionOverride(name, auth.PolicyVersion)
+			if err != nil {
+				return nil, err
+			}
+			upstreamAuthPolicy = &api.Policy{Name: name, Version: version, Params: auth.PolicyParams}
 		default:
-			return nil, fmt.Errorf("unsupported upstream auth type: %s", upstream.Auth.Type)
+			return nil, fmt.Errorf("unsupported upstream auth type: %s", auth.Type)
 		}
 	}
 
@@ -757,31 +843,56 @@ func GetUpstreamAuthApikeyPolicyParams(header, value string) (map[string]interfa
 	return m, nil
 }
 
+// proxyUpstreamAuthPolicy builds the api.Policy to attach for an LlmProxy
+// provider/additionalProviders auth config - the proxy-side counterpart to
+// transformProvider's LlmProvider upstream.auth handling, sharing
+// buildLegacyOrGenericPolicy so the policyName/policyVersion/policyParams
+// override logic only needs to be written once.
 func (t *LLMProviderTransformer) proxyUpstreamAuthPolicy(auth *api.LLMUpstreamAuth, field string) (*api.Policy, error) {
 	if auth == nil {
 		return nil, nil
 	}
 	switch auth.Type {
 	case api.LLMUpstreamAuthTypeApiKey:
-		if auth.Header == nil || *auth.Header == "" {
-			return nil, fmt.Errorf("%s.header is required", field)
+		return t.buildLegacyOrGenericPolicy(
+			constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME,
+			auth.PolicyName, auth.PolicyVersion, auth.PolicyParams,
+			func() (map[string]interface{}, error) {
+				if auth.Header == nil || *auth.Header == "" {
+					return nil, fmt.Errorf("%s.header is required", field)
+				}
+				if auth.Value == nil || *auth.Value == "" {
+					return nil, fmt.Errorf("%s.value is required", field)
+				}
+				return GetUpstreamAuthApikeyPolicyParams(*auth.Header, *auth.Value)
+			},
+		)
+	case api.LLMUpstreamAuthTypeOauth2:
+		// No typed-field fallback - oauth2 never shipped against the old
+		// oauth2* fields, so policyParams is always required (enforced by
+		// validateUpstreamAuthFields before this ever runs).
+		if auth.PolicyParams == nil {
+			return nil, fmt.Errorf("%s.policyParams is required when type is 'oauth2'", field)
 		}
-		if auth.Value == nil || *auth.Value == "" {
-			return nil, fmt.Errorf("%s.value is required", field)
-		}
-		params, err := GetUpstreamAuthApikeyPolicyParams(*auth.Header, *auth.Value)
-		if err != nil {
-			return nil, fmt.Errorf("failed to build upstream auth params: %w", err)
-		}
-		policyVersion, err := t.resolvePolicyVersion(constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME)
+		name := resolveUpstreamAuthPolicyName(auth.PolicyName, constants.UPSTREAM_AUTH_OAUTH2_POLICY_NAME)
+		version, err := t.resolvePolicyVersionOverride(name, auth.PolicyVersion)
 		if err != nil {
 			return nil, err
 		}
-		return &api.Policy{
-			Name:    constants.UPSTREAM_AUTH_APIKEY_POLICY_NAME,
-			Version: policyVersion,
-			Params:  &params,
-		}, nil
+		return &api.Policy{Name: name, Version: version, Params: auth.PolicyParams}, nil
+	case api.LLMUpstreamAuthTypeOther:
+		if auth.PolicyName == nil || strings.TrimSpace(*auth.PolicyName) == "" {
+			return nil, fmt.Errorf("%s.policyName is required when type is 'other'", field)
+		}
+		if auth.PolicyParams == nil {
+			return nil, fmt.Errorf("%s.policyParams is required when type is 'other'", field)
+		}
+		name := strings.TrimSpace(*auth.PolicyName)
+		version, err := t.resolvePolicyVersionOverride(name, auth.PolicyVersion)
+		if err != nil {
+			return nil, err
+		}
+		return &api.Policy{Name: name, Version: version, Params: auth.PolicyParams}, nil
 	default:
 		return nil, fmt.Errorf("unsupported upstream auth type: %s", auth.Type)
 	}

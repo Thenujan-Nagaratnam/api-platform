@@ -190,9 +190,12 @@ func TestTransform_FullProvider(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.openai.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -477,9 +480,12 @@ func TestTransform_ApiKeyAuth(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("X-API-Key"),
@@ -537,9 +543,12 @@ func TestTransform_UnsupportedAuthType(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   "bearer", // Unsupported type
 					Header: stringPtr("Authorization"),
@@ -1662,9 +1671,12 @@ func TestTransform_AuthWithAllowAll(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -2206,9 +2218,12 @@ func TestTransform_UpstreamAuth_Plus_APILevelPolicy_AllowAll(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -2295,9 +2310,12 @@ func TestTransform_UpstreamAuth_Plus_APILevelPolicy_DenyAll(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("X-API-Key"),
@@ -3453,9 +3471,12 @@ func TestTransform_Auth_Plus_APILevel_Plus_OperationLevel_AllowAll(t *testing.T)
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -3583,9 +3604,12 @@ func TestTransform_Auth_Plus_APILevel_Plus_OperationLevel_DenyAll(t *testing.T) 
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("X-API-Key"),
@@ -3920,9 +3944,12 @@ func TestTransform_AllPolicyTypes_WildcardExceptions_WildcardOperations_AllowAll
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -4150,9 +4177,12 @@ func TestTransform_AllPolicyTypes_WildcardExceptions_WildcardOperations_DenyAll(
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.example.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("X-API-Key"),
@@ -5372,9 +5402,12 @@ func TestTransform_ComplexCombined_MaximumComplexity_AllowAll(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.openai.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),
@@ -5681,9 +5714,12 @@ func TestTransform_ComplexCombined_MaximumComplexity_DenyAll(t *testing.T) {
 			Upstream: api.LLMProviderConfigData_Upstream{
 				Url: stringPtr("https://api.openai.com"),
 				Auth: &struct {
-					Header *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
-					Type   api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
-					Value  *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
+					Header        *string                                   `json:"header,omitempty" yaml:"header,omitempty"`
+					PolicyName    *string                                   `json:"policyName,omitempty" yaml:"policyName,omitempty"`
+					PolicyParams  *map[string]interface{}                   `json:"policyParams,omitempty" yaml:"policyParams,omitempty"`
+					PolicyVersion *string                                   `json:"policyVersion,omitempty" yaml:"policyVersion,omitempty"`
+					Type          api.LLMProviderConfigDataUpstreamAuthType `json:"type" yaml:"type"`
+					Value         *string                                   `json:"value,omitempty" yaml:"value,omitempty"`
 				}{
 					Type:   api.LLMProviderConfigDataUpstreamAuthTypeApiKey,
 					Header: stringPtr("Authorization"),

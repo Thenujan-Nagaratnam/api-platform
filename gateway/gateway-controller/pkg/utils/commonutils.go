@@ -53,6 +53,32 @@ func GetParamsOfPolicy(policyDef string, params ...string) (map[string]any, erro
 	return m, nil
 }
 
+// resolveUpstreamAuthPolicyName returns the policy name to attach for an
+// upstream-auth config: the explicit override if the caller supplied a
+// non-empty policyName (valid for any auth type, mandatory for "other" -
+// enforced by the config validator, not here), otherwise defaultName (the
+// built-in policy for api-key/oauth2 - "" for "other", which has no
+// default and must always supply an override).
+func resolveUpstreamAuthPolicyName(policyName *string, defaultName string) string {
+	if policyName != nil && strings.TrimSpace(*policyName) != "" {
+		return strings.TrimSpace(*policyName)
+	}
+	return defaultName
+}
+
+// resolveUpstreamAuthPolicyParams returns the params to attach for an
+// upstream-auth config: policyParams verbatim when the caller supplied it
+// (the generic bucket - mandatory for "other", optional override for
+// api-key/oauth2), otherwise the result of buildLegacyParams (the
+// deprecated typed-field path - header/value or oauth2*), which is only
+// ever invoked as a fallback when policyParams is absent.
+func resolveUpstreamAuthPolicyParams(policyParams *map[string]interface{}, buildLegacyParams func() (map[string]interface{}, error)) (map[string]interface{}, error) {
+	if policyParams != nil {
+		return *policyParams, nil
+	}
+	return buildLegacyParams()
+}
+
 // APIKeyETag produces a deterministic UUID v7-formatted ETag from the unique
 // (artifactUUID, name, updatedAt) tuple. Uses SHA-256 of the tuple as the source
 // bytes, then stamps version=7 and RFC 4122 variant bits.
