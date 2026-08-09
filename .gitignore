@@ -171,3 +171,9 @@ gateway/target/
 
 # Devportal
 portals/api-portal/target/
+
+# Stale generated secrets from a pre-rename devportal->api-portal setup run
+# (self-signed TLS cert + JWT keys) — never commit these.
+portals/developer-portal/resources/certificates/
+portals/developer-portal/resources/keys/
+.superpowers/
