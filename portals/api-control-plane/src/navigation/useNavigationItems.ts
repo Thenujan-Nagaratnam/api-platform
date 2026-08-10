@@ -17,12 +17,11 @@ const isFeatureEnabled = (definition: NavigationDefinition) =>
 
 /**
  * Nav items for a single shell region — top bar, sidebar, or tabs — selected
- * by `level`. Unlike `useNavigationItems` (gated by `isLevelAvailable`, i.e.
- * "is level X the current exact scope"), this returns items for whichever
- * level is requested regardless of the *current* scope depth, so
- * organization/project/api items can all render at once in their own region.
- * `definition.to()` still returns `undefined` (filtered out below) when the
- * route params that level needs aren't present.
+ * by the requested `level`. Returns items for that specific level regardless
+ * of the current scope depth, enabling organization/project/api items to all
+ * render simultaneously in their own dedicated regions. Feature flags and
+ * visibility conditions are applied; `definition.to()` returns `undefined`
+ * (filtered out) when the required route params for that level aren't present.
  */
 export const useNavigationItemsForLevel = (
   level: NavigationLevel
