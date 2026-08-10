@@ -32,7 +32,9 @@ describe('App smoke (mock mode, authenticated)', () => {
       authState: authStatePresets.authenticated(),
     });
 
-    expect(await screen.findByText('Projects')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Projects' })
+    ).toBeInTheDocument();
     expect(await screen.findByText('Retail APIs')).toBeInTheDocument();
   });
 });

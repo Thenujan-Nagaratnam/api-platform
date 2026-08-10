@@ -1,26 +1,23 @@
-import {
-  Badge,
-  ColorSchemeToggle,
-  ComplexSelect,
-  Header,
-  IconButton,
-  Tooltip,
-  UserMenu,
-  useAppShell,
-} from '@wso2/oxygen-ui';
-import { Bell, Boxes, Building2, LogOut, WSO2 } from '@wso2/oxygen-ui-icons-react';
-import { useNavigate } from 'react-router-dom';
+import { AppBar, Box, Stack, Toolbar } from '@mui/material';
+import { Boxes, Building2 } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
 
+import { Logo } from '../components/ui/Logo';
+import { NotificationsPopover } from '../components/ui/NotificationsPopover';
+import { ScopeSwitcher } from '../components/ui/ScopeSwitcher';
+import { ThemeModeToggle } from '../components/ui/ThemeModeToggle';
+import { UserMenu } from '../components/ui/UserMenu';
 import { useAuth } from '../features/auth/AuthProvider';
+import { useNavigationItemsForLevel } from '../navigation/useNavigationItems';
 import { routes } from '../routes/paths';
 import { useConsoleScope } from '../scope/ConsoleScopeProvider';
 
 export function AppHeader() {
   const navigate = useNavigate();
-  const { actions } = useAppShell();
   const { organization, organizations, params, project, projects } =
     useConsoleScope();
   const auth = useAuth();
+  const globalNavItems = useNavigationItemsForLevel('organization');
 
   const userName = auth.user?.name || 'User';
   const userEmail = auth.user?.email || '';
@@ -35,99 +32,80 @@ export function AppHeader() {
     navigate(routes.projectHome(params.orgHandle, projectHandler));
   };
 
-  // organizations may not be loaded yet on first paint; keep the current org
-  // selectable so the switcher never renders an out-of-range value.
-  const orgOptions: { handle: string; name: string }[] =
+  const orgOptions =
     organizations.length > 0
-      ? organizations
+      ? organizations.map((item) => ({ handle: item.handle, name: item.name }))
       : params.orgHandle
         ? [{ handle: params.orgHandle, name: organization?.name || params.orgHandle }]
         : [];
-  const projectOptions: { handler: string; name: string }[] =
-    projects.length > 0 ? projects : project ? [project] : [];
+  const projectOptions =
+    projects.length > 0
+      ? projects.map((item) => ({ handle: item.handler, name: item.name }))
+      : project
+        ? [{ handle: project.handler, name: project.name }]
+        : [];
 
   return (
-    <Header>
-      <Header.Toggle />
-      <Header.Brand>
-        <Header.BrandLogo>
-          <WSO2 style={{ height: 26, width: 26 }} />
-        </Header.BrandLogo>
-        <Header.BrandTitle>API Platform</Header.BrandTitle>
-      </Header.Brand>
+    <AppBar
+      position="sticky"
+      color="default"
+      elevation={0}
+      sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
+    >
+      <Toolbar sx={{ gap: 3 }}>
+        <Logo />
 
-      {params.orgHandle && (
-        <Header.Switchers showDivider>
-          <ComplexSelect
-            aria-label="Organization"
-            label="Organization"
-            labelAnchor="inside"
-            size="small"
-            value={params.orgHandle}
-            onChange={(event) => changeOrganization(String(event.target.value))}
-            sx={{ minWidth: 220 }}
-          >
-            {orgOptions.map((item) => (
-              <ComplexSelect.MenuItem key={item.handle} value={item.handle}>
-                <ComplexSelect.MenuItem.Icon>
-                  <Building2 size={18} />
-                </ComplexSelect.MenuItem.Icon>
-                <ComplexSelect.MenuItem.Text
-                  primary={item.name}
-                  secondary={item.handle}
-                />
-              </ComplexSelect.MenuItem>
-            ))}
-          </ComplexSelect>
+        {params.orgHandle && (
+          <Stack direction="row" spacing={1.5}>
+            <ScopeSwitcher
+              label="Organization"
+              icon={<Building2 size={16} />}
+              value={params.orgHandle}
+              options={orgOptions}
+              onChange={changeOrganization}
+            />
+            {params.projectHandler && (
+              <ScopeSwitcher
+                label="Project"
+                icon={<Boxes size={16} />}
+                value={params.projectHandler}
+                options={projectOptions}
+                onChange={changeProject}
+              />
+            )}
+          </Stack>
+        )}
 
-          {params.projectHandler && (
-            <ComplexSelect
-              aria-label="Project"
-              label="Project"
-              labelAnchor="inside"
-              size="small"
-              value={params.projectHandler}
-              onChange={(event) => changeProject(String(event.target.value))}
-              sx={{ minWidth: 220 }}
+        <Stack direction="row" spacing={0.5} sx={{ ml: 2 }}>
+          {globalNavItems.map((item) => (
+            <Box
+              key={item.id}
+              component={NavLink}
+              to={item.to}
+              sx={{
+                px: 1.5,
+                py: 0.75,
+                borderRadius: 1,
+                fontSize: '0.875rem',
+                fontWeight: 500,
+                textDecoration: 'none',
+                color: item.isActive ? 'primary.main' : 'text.secondary',
+                '&:hover': { color: 'text.primary' },
+              }}
             >
-              {projectOptions.map((item) => (
-                <ComplexSelect.MenuItem key={item.handler} value={item.handler}>
-                  <ComplexSelect.MenuItem.Icon>
-                    <Boxes size={18} />
-                  </ComplexSelect.MenuItem.Icon>
-                  <ComplexSelect.MenuItem.Text
-                    primary={item.name}
-                    secondary={item.handler}
-                  />
-                </ComplexSelect.MenuItem>
-              ))}
-            </ComplexSelect>
-          )}
-        </Header.Switchers>
-      )}
+              {item.label}
+            </Box>
+          ))}
+        </Stack>
 
-      <Header.Spacer />
+        <Box sx={{ flex: 1 }} />
 
-      <Header.Actions>
-        <ColorSchemeToggle />
-        <Tooltip title="Notifications">
-          <IconButton
-            aria-label="Notifications"
-            onClick={actions.toggleNotificationPanel}
-            size="small"
-          >
-            <Badge color="primary" variant="dot" invisible>
-              <Bell size={20} />
-            </Badge>
-          </IconButton>
-        </Tooltip>
-        <UserMenu>
-          <UserMenu.Trigger name={userName} />
-          <UserMenu.Header name={userName} email={userEmail} />
-          <UserMenu.Divider />
-          <UserMenu.Logout icon={<LogOut size={18} />} onClick={auth.logout} />
-        </UserMenu>
-      </Header.Actions>
-    </Header>
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <ThemeModeToggle />
+          <NotificationsPopover />
+          <UserMenu name={userName} email={userEmail} onLogout={auth.logout} />
+        </Stack>
+      </Toolbar>
+    </AppBar>
   );
 }
