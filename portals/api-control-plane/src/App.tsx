@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { OxygenUIThemeProvider, WSO2Theme } from '@wso2/oxygen-ui';
 import { BrowserRouter } from 'react-router-dom';
+
+import { ThemeModeProvider } from './theme/ThemeModeProvider';
 
 import { ApiClientProvider } from './api/ApiClientProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -24,7 +25,7 @@ const queryClient = new QueryClient({
 
 export default function App() {
   return (
-    <OxygenUIThemeProvider theme={WSO2Theme}>
+    <ThemeModeProvider>
       <ApiClientProvider>
         <QueryClientProvider client={queryClient}>
           <ErrorBoundary>
@@ -41,6 +42,6 @@ export default function App() {
           </ErrorBoundary>
         </QueryClientProvider>
       </ApiClientProvider>
-    </OxygenUIThemeProvider>
+    </ThemeModeProvider>
   );
 }

@@ -1,9 +1,10 @@
 import { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { OxygenUIThemeProvider, WSO2Theme } from '@wso2/oxygen-ui';
 import { render, type RenderOptions } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+
+import { ThemeModeProvider } from '../theme/ThemeModeProvider';
 
 import {
   ApiClientProvider,
@@ -69,7 +70,7 @@ export function renderWithProviders(
     ? { ...realApiClient, ...apiClient }
     : realApiClient;
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <OxygenUIThemeProvider theme={WSO2Theme}>
+    <ThemeModeProvider>
       <ApiClientProvider value={mergedApiClient}>
         <QueryClientProvider client={queryClient}>
           <MemoryRouter initialEntries={routerEntries ?? [route]}>
@@ -81,7 +82,7 @@ export function renderWithProviders(
           </MemoryRouter>
         </QueryClientProvider>
       </ApiClientProvider>
-    </OxygenUIThemeProvider>
+    </ThemeModeProvider>
   );
 
   return {
