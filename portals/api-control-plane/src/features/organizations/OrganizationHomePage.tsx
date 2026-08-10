@@ -3,10 +3,11 @@ import {
   Card,
   CardContent,
   Grid,
-  PageContent,
   Stack,
   Typography,
-} from '@wso2/oxygen-ui';
+} from '@mui/material';
+
+import { PageContent } from '../../components/ui/PageContent';
 import { Boxes, Layers } from '@wso2/oxygen-ui-icons-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

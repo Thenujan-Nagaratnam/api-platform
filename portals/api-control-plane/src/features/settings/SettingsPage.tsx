@@ -1,4 +1,7 @@
-import { Card, CardContent, PageContent, PageTitle, Typography } from '@wso2/oxygen-ui';
+import { Card, CardContent, Typography } from '@mui/material';
+
+import { PageContent } from '../../components/ui/PageContent';
+import { PageTitle } from '../../components/ui/PageTitle';
 import { useParams } from 'react-router-dom';
 
 export function SettingsPage() {
