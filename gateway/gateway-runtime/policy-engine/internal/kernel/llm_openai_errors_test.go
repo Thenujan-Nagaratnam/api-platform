@@ -1483,3 +1483,61 @@ func TestLLMOpenAIErrors_ADescribedBodyInAnotherShapeIsRendered(t *testing.T) {
 	assert.Equal(t, "Budget used up.", inner["message"])
 	assert.Equal(t, "rate_limit_error", inner["type"])
 }
+
+// faultHeaderStatusPolicy sets the status through a ":status" header, and optionally a
+// StatusCode as well, so the two routes to the client's status can be checked together.
+type faultHeaderStatusPolicy struct {
+	headerStatus string
+	statusCode   *int
+}
+
+func (p *faultHeaderStatusPolicy) Mode() policy.ProcessingMode { return policy.ProcessingMode{} }
+
+func (p *faultHeaderStatusPolicy) OnFault(_ context.Context, _ *policy.FaultContext,
+	_ map[string]interface{}) *policy.FaultResponse {
+	return &policy.FaultResponse{HeadersToSet: map[string]string{":status": p.headerStatus}, StatusCode: p.statusCode}
+}
+
+// A fault entry can change the status through a ":status" header as well as StatusCode. The
+// translator sends either to the client, so the keep-or-render decision follows both, and
+// StatusCode wins when an entry sets the two, as it does on the wire.
+func TestLLMOpenAIErrors_SuccessStatusFollowsAHeaderSetStatus(t *testing.T) {
+	sse := []byte("data: {\"error\":{\"type\":\"server_error\",\"message\":\"Rate exceeded\"}}\n\n")
+	described := func() *executor.ResponseExecutionResult {
+		return &executor.ResponseExecutionResult{Results: []executor.ResponsePolicyResult{{
+			PolicyName: "openai-to-bedrock-transformer", PolicyVersion: "v1",
+			Action: policy.DownstreamResponseModifications{
+				Body: sse, HeadersToSet: map[string]string{"content-type": "text/event-stream"},
+				IsFault: true, Fault: &policy.FaultDetails{
+					Code: "960002", Type: policy.FaultTypeMediation, Message: "The upstream stream ended with an error.",
+				},
+			},
+		}}}
+	}
+	ok := 200
+	for _, tc := range []struct {
+		name     string
+		entry    *faultHeaderStatusPolicy
+		rendered string // the expected error type, or "" when the stream is kept
+	}{
+		{"a :status header of 429 gets an envelope for 429", &faultHeaderStatusPolicy{headerStatus: "429"}, "rate_limit_error"},
+		{"StatusCode wins over the header", &faultHeaderStatusPolicy{headerStatus: "429", statusCode: &ok}, ""},
+		{"an unusable header value leaves the status", &faultHeaderStatusPolicy{headerStatus: "not-a-status"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ec := llmCtx(t, []policy.Policy{tc.entry}, specs(1))
+			withRejectedBody(ec, 200)
+			execResult := described()
+			require.True(t, ec.runFaultPoliciesOnResponse(context.Background(), execResult, originGateway))
+
+			formatted := formattedResult(execResult)
+			if tc.rendered == "" {
+				assert.Nil(t, formatted, "the success stream is kept")
+				assert.Equal(t, sse, execResult.Results[0].Action.(policy.DownstreamResponseModifications).Body)
+				return
+			}
+			require.NotNil(t, formatted, "an error status must not carry the SSE stream")
+			assert.Equal(t, tc.rendered, openAIErrorOf(t, formatted)["type"])
+		})
+	}
+}

@@ -21,6 +21,7 @@ package kernel
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
@@ -597,7 +598,16 @@ func applyFaultResponse(faultCtx *policy.FaultContext, fr *policy.FaultResponse,
 	}
 	headers := faultCtx.ResponseHeaders.UnsafeInternalValues()
 	for key, value := range fr.HeadersToSet {
-		headers[strings.ToLower(key)] = []string{value}
+		name := strings.ToLower(key)
+		headers[name] = []string{value}
+		// The translator sends a ":status" set here to the client, so the status the next
+		// entries and the keep-or-render decision see must follow it. StatusCode, applied
+		// below, still wins, as it does on the wire.
+		if name == ":status" {
+			if status, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && status >= 100 && status <= 599 {
+				faultCtx.ResponseStatus = status
+			}
+		}
 	}
 	if withAppends {
 		for key, values := range fr.HeadersToAppend {
