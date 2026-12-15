@@ -134,3 +134,7 @@ policies:
     gomodule: github.com/wso2/gateway-controllers/policies/url-guardrail@v1
   - name: word-count-guardrail
     gomodule: github.com/wso2/gateway-controllers/policies/word-count-guardrail@v1
+  - name: sample-fault-handler
+    filePath: ./dev-policies/sample-fault-handler
+  - name: sample-sdk-fault
+    filePath: ./dev-policies/sample-sdk-fault
