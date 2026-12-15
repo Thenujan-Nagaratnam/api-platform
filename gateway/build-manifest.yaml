@@ -130,8 +130,8 @@ policies:
       version: v0.10.1
       gomodule: github.com/wso2/gateway-controllers/policies/openai-to-mistral-transformer@v0
     - name: pii-masking-regex
-      version: v1.1.0
-      gomodule: github.com/wso2/gateway-controllers/policies/pii-masking-regex@v1
+      version: v1.2.0
+      filePath: ./dev-policies/pii-masking-regex
     - name: prompt-compressor
       version: v0.9.0
       pipPackage: git+https://github.com/wso2/gateway-controllers.git@policies/prompt-compressor/v0.9.0#subdirectory=policies/prompt-compressor

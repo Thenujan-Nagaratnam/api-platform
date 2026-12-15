@@ -89,7 +89,7 @@ policies:
   - name: openai-to-mistral-transformer
     gomodule: github.com/wso2/gateway-controllers/policies/openai-to-mistral-transformer@v0
   - name: pii-masking-regex
-    gomodule: github.com/wso2/gateway-controllers/policies/pii-masking-regex@v1
+    filePath: ./dev-policies/pii-masking-regex
   - name: prompt-compressor
     pipPackage: github.com/wso2/gateway-controllers/policies/prompt-compressor@v0
   - name: prompt-decorator
