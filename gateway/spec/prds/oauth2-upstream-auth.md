@@ -169,6 +169,40 @@ default `[401]`) — e.g. it was revoked out-of-band at the identity provider �
 the policy purges it from every active cache tier so the next request
 fetches a fresh one. Not applicable to the static-token path.
 
+### Retrying a request rejected for a stale token
+
+Purging on a rejection helps the *next* request; the request that hit the
+stale token still fails. An opt-in `retryOnUnauthorized` param (default
+`false`) would let the gateway recover that request too:
+
+1. The backend answers `401` to a request.
+2. The policy drops the token that request carried from every cache tier —
+   but only if it is still the current one. If another request already
+   replaced it, the newer token is kept.
+3. The gateway resends the same request once. The policy obtains a token
+   for the resend; concurrent requests that were rejected with the same
+   stale token share a single token-endpoint call rather than each making
+   their own.
+4. The client receives the backend's answer to the resend. If the backend
+   rejects the new token too, no third attempt is made and the client gets
+   a fixed `502` with error `upstream_auth_failed` — the gateway's own
+   credential was refused, so passing the backend's `401` on would wrongly
+   read as a client-authentication failure.
+
+Only `401` triggers a resend; a `403` (the token was accepted but lacks
+permission) passes through unchanged, since a new token would not change
+the answer. The param has no meaning for the static-token path — there is
+no fresher token to fetch — and configuring it there is rejected.
+
+The resend would use the gateway's general per-attempt retry mechanism:
+the policy's definition declares that it may cause one extra attempt, and
+the gateway sizes and places the retry from that declaration alone. Adding
+this behaviour therefore needs no gateway change, and a single operation
+can combine it with other retrying policies (for example model failover)
+within the gateway's overall retry cap. The request body is buffered for
+the resend up to the gateway's configured retry buffer; a larger request is
+still served, without the resend.
+
 The Redis cache key would be derived from a hash of the OAuth2 configuration
 itself (grant type, token endpoint, client ID, client auth method, username,
 and any `tokenRequestParams`/`tokenRequestHeaders`), so identical configs
@@ -437,6 +471,11 @@ same full retry-and-timeout cost once the outage is established.
   fresh gateway-runtime replica always starts with a cold in-process cache
   (one IdP round trip) rather than immediately inheriting a shared warm
   token from Redis, unless the customer explicitly opts in.
+- **Resend once on `401` vs. never.** Chosen: once, opt-in. Recovers the
+  request that discovered a revoked token instead of failing it, at the
+  cost of up to one extra backend round trip for that request. Off by
+  default, because a backend that answers `401` for reasons other than a
+  stale token would see every such request twice.
 - No cross-replica cache-stampede protection is proposed at launch: many
   replicas independently missing cache at once (e.g. a coordinated restart)
   will each call the IdP simultaneously. In-process reuse of a single token
