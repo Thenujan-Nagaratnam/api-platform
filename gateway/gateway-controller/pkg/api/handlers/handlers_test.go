@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -67,6 +68,7 @@ type MockStorage struct {
 	webhookSecrets    map[string]*models.WebhookSecret
 	subscriptions     map[string]*models.Subscription
 	subscriptionPlans map[string]*models.SubscriptionPlan
+	usageBudgets      map[string]*models.UsageBudget
 	saveErr           error
 	getErr            error
 	updateErr         error
@@ -105,6 +107,7 @@ func NewMockStorage() *MockStorage {
 		webhookSecrets:    make(map[string]*models.WebhookSecret),
 		subscriptions:     make(map[string]*models.Subscription),
 		subscriptionPlans: make(map[string]*models.SubscriptionPlan),
+		usageBudgets:      make(map[string]*models.UsageBudget),
 	}
 }
 
@@ -4170,4 +4173,61 @@ func TestPolicyRemovalErrorHandling(t *testing.T) {
 			assert.Equal(t, tt.want, storage.IsPolicyNotFoundError(err))
 		})
 	}
+}
+
+func (m *MockStorage) SaveUsageBudget(b *models.UsageBudget) error {
+	if m.saveErr != nil {
+		return m.saveErr
+	}
+	if _, exists := m.usageBudgets[b.Handle]; exists {
+		return fmt.Errorf("%w: usage budget already exists", storage.ErrConflict)
+	}
+	copy := *b
+	m.usageBudgets[b.Handle] = &copy
+	return nil
+}
+
+func (m *MockStorage) GetUsageBudgetByHandle(handle string) (*models.UsageBudget, error) {
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
+	b, ok := m.usageBudgets[handle]
+	if !ok {
+		return nil, fmt.Errorf("%w: usage budget %s", storage.ErrNotFound, handle)
+	}
+	copy := *b
+	return &copy, nil
+}
+
+func (m *MockStorage) ListUsageBudgets() ([]*models.UsageBudget, error) {
+	out := make([]*models.UsageBudget, 0, len(m.usageBudgets))
+	for _, b := range m.usageBudgets {
+		copy := *b
+		out = append(out, &copy)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
+	return out, nil
+}
+
+func (m *MockStorage) UpdateUsageBudget(b *models.UsageBudget) error {
+	if m.updateErr != nil {
+		return m.updateErr
+	}
+	if _, ok := m.usageBudgets[b.Handle]; !ok {
+		return fmt.Errorf("%w: usage budget %s", storage.ErrNotFound, b.Handle)
+	}
+	copy := *b
+	m.usageBudgets[b.Handle] = &copy
+	return nil
+}
+
+func (m *MockStorage) DeleteUsageBudget(handle string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	if _, ok := m.usageBudgets[handle]; !ok {
+		return fmt.Errorf("%w: usage budget %s", storage.ErrNotFound, handle)
+	}
+	delete(m.usageBudgets, handle)
+	return nil
 }

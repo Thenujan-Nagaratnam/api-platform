@@ -125,6 +125,7 @@ func DerivePolicyFromAPIConfig(cfg *models.StoredConfig, routerConfig *config.Ro
 
 			for _, vhost := range vhosts {
 				injectedPolicies := utils.InjectSystemPolicies(finalPolicies, systemConfig, props)
+				injectedPolicies = utils.AppendTrailingSystemPolicies(injectedPolicies, systemConfig, cfg.Kind)
 
 				routes = append(routes, policyenginev1.PolicyChain{
 					RouteKey: xds.GenerateRouteName(op.EffectiveMethod(), apiData.Context, apiData.Version, op.EffectivePath(), vhost),

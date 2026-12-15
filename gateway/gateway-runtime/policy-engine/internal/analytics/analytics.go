@@ -596,6 +596,12 @@ func (c *Analytics) prepareAnalyticEvent(logEntry *v3.HTTPAccessLogEntry) *dto.E
 		} else {
 			slog.Error("Error converting TotalTokenCountMetadataKey to integer", "error", err)
 		}
+		// Some provider templates (e.g. the built-in Anthropic template) map
+		// prompt and completion counts but no total; derive it so total-token
+		// consumers (dashboards, usage budgets) don't see zero usage.
+		if aiTokenUsage.TotalToken == 0 && (aiTokenUsage.PromptToken > 0 || aiTokenUsage.CompletionToken > 0) {
+			aiTokenUsage.TotalToken = aiTokenUsage.PromptToken + aiTokenUsage.CompletionToken
+		}
 
 		hour := time.Now().Hour()
 		aiTokenUsage.Hour = &hour

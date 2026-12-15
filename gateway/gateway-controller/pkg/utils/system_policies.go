@@ -23,6 +23,7 @@ import (
 
 	config "github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/constants"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 	policyenginev1 "github.com/wso2/api-platform/sdk/core/policyengine"
 )
 
@@ -222,4 +223,49 @@ func InjectSystemPolicies(policies []policyenginev1.PolicyInstance, cfg *config.
 
 	// Prepend system policies to the chain (they execute first)
 	return append(systemPolicies, policies...)
+}
+
+// trailingSystemPolicyConfig is a system policy appended after an API's own
+// policies rather than before them, for policies that need what the API's
+// authentication and subscription policies resolved. Enabled also receives
+// the artifact kind, so a policy can be limited to some kinds.
+type trailingSystemPolicyConfig struct {
+	Name    string
+	Version string
+	Enabled func(cfg *config.Config, kind string) bool
+}
+
+var trailingSystemPolicies = []trailingSystemPolicyConfig{
+	{
+		// Usage budgets apply to LLM traffic only: token and cost usage is
+		// recorded for LlmProvider and LlmProxy routes.
+		Name:    constants.USAGE_BUDGET_SYSTEM_POLICY_NAME,
+		Version: constants.USAGE_BUDGET_SYSTEM_POLICY_VERSION,
+		Enabled: func(cfg *config.Config, kind string) bool {
+			return cfg != nil && cfg.Controller.UsageBudgets.Enabled &&
+				(kind == models.KindLlmProvider || kind == models.KindLlmProxy)
+		},
+	},
+}
+
+// AppendTrailingSystemPolicies returns the chain with every enabled trailing
+// system policy for an artifact of the given kind appended at the end. The
+// input slice is never modified.
+func AppendTrailingSystemPolicies(policies []policyenginev1.PolicyInstance, cfg *config.Config, kind string) []policyenginev1.PolicyInstance {
+	var trailing []policyenginev1.PolicyInstance
+	for _, sysPol := range trailingSystemPolicies {
+		if sysPol.Enabled(cfg, kind) {
+			trailing = append(trailing, policyenginev1.PolicyInstance{
+				Name:    sysPol.Name,
+				Version: sysPol.Version,
+				Enabled: true,
+			})
+		}
+	}
+	if len(trailing) == 0 {
+		return policies
+	}
+	out := make([]policyenginev1.PolicyInstance, 0, len(policies)+len(trailing))
+	out = append(out, policies...)
+	return append(out, trailing...)
 }

@@ -360,6 +360,28 @@ conn_max_idle_time = "5m"
 # ROUTER CONFIGURATION
 # =============================================================================
 
+[controller.usage_budgets]
+# Usage budgets: token/cost budgets per gateway layer (user, application,
+# project, API, customer, plan), managed through /api/management/v1/usage-budgets.
+# The controller polls Moesif's search API for current usage and pushes the
+# over-budget set to every policy engine; the usage-budget policy enforces it.
+# Requires the Moesif analytics publisher, with event sampling at 100%.
+enabled = false
+# Moesif management API key with read:events. Never put the key in this file.
+moesif_management_api_key = '{{ env "APIP_GW_USAGE_BUDGETS_MOESIF_MANAGEMENT_API_KEY" "" }}'
+moesif_base_url = "https://api.moesif.com"
+# Jitter of up to half the interval is added before every poll.
+poll_interval = "60s"
+request_timeout = "10s"
+cycle_timeout = "45s"
+max_response_bytes = 8388608
+max_pages = 100
+# keep_last: keep blocking from the last good state while Moesif is unreachable.
+# allow_all: unblock everyone once usage data is older than max_staleness.
+max_staleness = "10m"
+on_stale = "keep_last"
+max_state_entries = 20000
+
 [router]
 # Gateway host for incoming requests
 gateway_host = "*"

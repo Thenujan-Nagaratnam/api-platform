@@ -301,6 +301,33 @@ CREATE TABLE IF NOT EXISTS secrets (
     PRIMARY KEY (gateway_id, handle)
 );
 
+-- Table for operator-defined usage budgets (token/cost limits per gateway layer)
+-- usage_budgets:begin
+CREATE TABLE IF NOT EXISTS usage_budgets (
+    uuid TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'each',
+    target TEXT,
+    metric TEXT NOT NULL,
+    limit_value REAL NOT NULL,
+    window_type TEXT NOT NULL,
+    window_unit TEXT,
+    window_duration TEXT,
+    time_zone TEXT NOT NULL DEFAULT 'UTC',
+    filters TEXT,
+    message TEXT,
+    data_version TEXT NOT NULL DEFAULT '1.0',
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (gateway_id, uuid),
+    UNIQUE(gateway_id, handle)
+);
+-- usage_budgets:end
+
 -- Note: webhook_secrets (per-API HMAC secrets for the websub-hmac-auth policy)
 -- is also owned by event-gateway/gateway-controller/pkg/dbschema — see note above.
 

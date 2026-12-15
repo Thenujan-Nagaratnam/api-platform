@@ -1533,3 +1533,11 @@ func TestClient_handleSubscriptionUpdatedEvent_MapsControlPlaneAPIIDToLocal(t *t
 		t.Errorf("expected api id to stay the local gw-uuid-1, got %s", sub.APIID)
 	}
 }
+
+func (m *mockStorageForDeletion) SaveUsageBudget(*models.UsageBudget) error { return nil }
+func (m *mockStorageForDeletion) GetUsageBudgetByHandle(string) (*models.UsageBudget, error) {
+	return nil, storage.ErrNotFound
+}
+func (m *mockStorageForDeletion) ListUsageBudgets() ([]*models.UsageBudget, error) { return nil, nil }
+func (m *mockStorageForDeletion) UpdateUsageBudget(*models.UsageBudget) error      { return nil }
+func (m *mockStorageForDeletion) DeleteUsageBudget(string) error                   { return nil }

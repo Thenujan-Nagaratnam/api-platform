@@ -41,11 +41,13 @@ import (
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/service/restapi"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/storage"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/transform"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/usagebudget"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/utils"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/version"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/xds"
 	"github.com/wso2/api-platform/httpkit/httpclient"
 	gohttpkit "github.com/wso2/api-platform/httpkit/middleware"
+	"github.com/wso2/api-platform/httpkit/netguard"
 )
 
 // API base paths for the gateway-controller HTTP surfaces.
@@ -573,6 +575,31 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Usage budgets: poll Moesif for per-layer usage and push the over-budget
+	// set to the policy engines. Off unless controller.usage_budgets.enabled.
+	var usageBudgetPoller *usagebudget.Poller
+	if ub := cfg.Controller.UsageBudgets; ub.Enabled {
+		moesifHTTPCfg := httpclient.DefaultConfig()
+		moesifHTTPCfg.Timeouts.Overall = ub.RequestTimeout
+		moesifHTTPCfg.Timeouts.MaxResponseBytes = ub.MaxResponseBytes
+		moesifHTTPCfg.SSRF = httpclient.SSRFConfig{Enabled: true, Policy: netguard.PublicOnly()}
+		moesifHTTP, err := httpclient.New(moesifHTTPCfg)
+		if err != nil {
+			log.Error("Failed to create Moesif HTTP client for usage budgets", slog.Any("error", err))
+			os.Exit(1)
+		}
+		usageBudgetPoller = usagebudget.NewPoller(usagebudget.PollerConfig{
+			Interval:        ub.PollInterval,
+			CycleTimeout:    ub.CycleTimeout,
+			MaxStaleness:    ub.MaxStaleness,
+			OnStale:         ub.OnStale,
+			MaxStateEntries: ub.MaxStateEntries,
+		}, db, usagebudget.NewMoesifClient(ub.MoesifBaseURL, ub.MoesifManagementAPIKey, moesifHTTP, ub.MaxPages, ub.MaxResponseBytes),
+			lazyResourceXDSManager, log)
+		usageBudgetPoller.Start(context.Background())
+		log.Info("Usage budget poller started", slog.Duration("poll_interval", ub.PollInterval))
+	}
+
 	apiSvc := utils.NewAPIDeploymentService(configStore, db, snapshotManager, validator, &cfg.Router, eventHubInstance, gatewayID, secretsService, sharedHTTPClient)
 	mcpSvc := utils.NewMCPDeploymentService(configStore, db, snapshotManager, policyManager, policyValidator, eventHubInstance, gatewayID, secretsService, policyVersionResolver)
 	llmSvc := utils.NewLLMDeploymentService(configStore, db, snapshotManager, lazyResourceXDSManager, templateDefinitions,
@@ -891,6 +918,9 @@ func main() {
 	if evtListener != nil {
 		evtListener.Stop()
 	}
+	if usageBudgetPoller != nil {
+		usageBudgetPoller.Stop()
+	}
 	if err := eventHubInstance.Close(); err != nil {
 		log.Warn("Failed to close EventHub cleanly", slog.Any("error", err))
 	}
@@ -1034,6 +1064,13 @@ func generateAuthConfig(config *config.Config) (commonmodels.AuthConfig, error) 
 		"GET /subscription-plans/{planId}":    {"admin"},
 		"PUT /subscription-plans/{planId}":    {"admin"},
 		"DELETE /subscription-plans/{planId}": {"admin"},
+
+		// Usage budget endpoints
+		"POST /usage-budgets":              {"admin"},
+		"GET /usage-budgets":               {"admin"},
+		"GET /usage-budgets/{budgetId}":    {"admin"},
+		"PUT /usage-budgets/{budgetId}":    {"admin"},
+		"DELETE /usage-budgets/{budgetId}": {"admin"},
 
 		"POST /secrets":        {"admin"},
 		"GET /secrets":         {"admin"},

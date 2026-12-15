@@ -1444,3 +1444,37 @@ func TestPrepareAnalyticEvent_DestinationDropsQueryString(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareAnalyticEvent_TotalTokensFallsBackToPromptPlusCompletion(t *testing.T) {
+	analytics := NewAnalytics(&config.Config{})
+	logEntry := createLogEntryWithMetadata(map[string]string{
+		AIProviderNameMetadataKey:       "anthropic",
+		ModelIDMetadataKey:              "claude-sonnet",
+		PromptTokenCountMetadataKey:     "120",
+		CompletionTokenCountMetadataKey: "30",
+	})
+
+	event := analytics.prepareAnalyticEvent(logEntry)
+
+	usage, ok := event.Properties["aiTokenUsage"].(dto.AITokenUsage)
+	require.True(t, ok)
+	assert.Equal(t, 120, usage.PromptToken)
+	assert.Equal(t, 30, usage.CompletionToken)
+	assert.Equal(t, 150, usage.TotalToken)
+}
+
+func TestPrepareAnalyticEvent_ProviderTotalTokensWins(t *testing.T) {
+	analytics := NewAnalytics(&config.Config{})
+	logEntry := createLogEntryWithMetadata(map[string]string{
+		AIProviderNameMetadataKey:       "openai",
+		PromptTokenCountMetadataKey:     "100",
+		CompletionTokenCountMetadataKey: "50",
+		TotalTokenCountMetadataKey:      "170", // includes reasoning tokens
+	})
+
+	event := analytics.prepareAnalyticEvent(logEntry)
+
+	usage, ok := event.Properties["aiTokenUsage"].(dto.AITokenUsage)
+	require.True(t, ok)
+	assert.Equal(t, 170, usage.TotalToken)
+}

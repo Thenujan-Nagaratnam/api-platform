@@ -251,6 +251,7 @@ func (t *RestAPITransformer) Transform(cfg *models.StoredConfig) (*models.Runtim
 			// Build policy chain: API-level + operation-level + system policies
 			chain := t.buildPolicyChain(apiPolicies, op.Policies)
 			injected := utils.InjectSystemPolicies(chain, t.systemConfig, nil)
+			injected = utils.AppendTrailingSystemPolicies(injected, t.systemConfig, cfg.Kind)
 			rdc.PolicyChains[chainKey] = sdkChainToModel(injected)
 		}
 	}

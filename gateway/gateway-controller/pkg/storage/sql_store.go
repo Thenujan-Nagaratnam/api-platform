@@ -3937,3 +3937,151 @@ func primaryProviderID(spec api.LLMProxyConfigData) string {
 	}
 	return primary.Id
 }
+
+// SaveUsageBudget inserts a usage budget for this gateway.
+func (s *sqlStore) SaveUsageBudget(b *models.UsageBudget) error {
+	if b == nil {
+		return fmt.Errorf("failed to insert usage budget: nil budget")
+	}
+	filters, err := marshalUsageBudgetFilters(b.Filters)
+	if err != nil {
+		return fmt.Errorf("failed to insert usage budget: %w", err)
+	}
+	b.GatewayID = s.gatewayId
+	now := time.Now()
+	b.CreatedAt, b.UpdatedAt = now, now
+	query := `
+		INSERT INTO usage_budgets (uuid, gateway_id, handle, scope, mode, target, metric, limit_value,
+			window_type, window_unit, window_duration, time_zone, filters, message,
+			created_by, updated_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`
+	_, err = s.exec(query, b.UUID, s.gatewayId, b.Handle, b.Scope, b.Mode, nullIfEmpty(b.Target), b.Metric, b.Limit,
+		b.WindowType, nullIfEmpty(b.WindowUnit), nullIfEmpty(b.WindowDuration), b.TimeZone, filters, nullIfEmpty(b.Message),
+		nullIfEmpty(b.CreatedBy), nullIfEmpty(b.UpdatedBy), b.CreatedAt, b.UpdatedAt)
+	if err != nil {
+		if s.isUniqueViolation(err) {
+			return fmt.Errorf("%w: usage budget already exists", ErrConflict)
+		}
+		return fmt.Errorf("failed to insert usage budget: %w", err)
+	}
+	return nil
+}
+
+const usageBudgetColumns = `uuid, gateway_id, handle, scope, mode, target, metric, limit_value,
+	window_type, window_unit, window_duration, time_zone, filters, message,
+	created_by, updated_by, created_at, updated_at`
+
+type usageBudgetScanner interface{ Scan(dest ...any) error }
+
+func scanUsageBudget(row usageBudgetScanner) (*models.UsageBudget, error) {
+	b := &models.UsageBudget{}
+	var target, unit, duration, filters, message, createdBy, updatedBy sql.NullString
+	if err := row.Scan(&b.UUID, &b.GatewayID, &b.Handle, &b.Scope, &b.Mode, &target, &b.Metric, &b.Limit,
+		&b.WindowType, &unit, &duration, &b.TimeZone, &filters, &message,
+		&createdBy, &updatedBy, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		return nil, err
+	}
+	b.Target, b.WindowUnit, b.WindowDuration = target.String, unit.String, duration.String
+	b.Message, b.CreatedBy, b.UpdatedBy = message.String, createdBy.String, updatedBy.String
+	if filters.Valid && filters.String != "" {
+		if err := json.Unmarshal([]byte(filters.String), &b.Filters); err != nil {
+			return nil, fmt.Errorf("usage budget %s has unreadable filters: %w", b.Handle, err)
+		}
+	}
+	return b, nil
+}
+
+// GetUsageBudgetByHandle returns the budget with the given handle.
+func (s *sqlStore) GetUsageBudgetByHandle(handle string) (*models.UsageBudget, error) {
+	query := `SELECT ` + usageBudgetColumns + ` FROM usage_budgets WHERE gateway_id = ? AND handle = ?`
+	b, err := scanUsageBudget(s.queryRow(query, s.gatewayId, handle))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: usage budget %s", ErrNotFound, handle)
+		}
+		return nil, fmt.Errorf("failed to get usage budget: %w", err)
+	}
+	return b, nil
+}
+
+// ListUsageBudgets returns every budget for this gateway, ordered by handle.
+func (s *sqlStore) ListUsageBudgets() ([]*models.UsageBudget, error) {
+	query := `SELECT ` + usageBudgetColumns + ` FROM usage_budgets WHERE gateway_id = ? ORDER BY handle`
+	rows, err := s.query(query, s.gatewayId)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list usage budgets: %w", err)
+	}
+	defer rows.Close()
+	budgets := []*models.UsageBudget{}
+	for rows.Next() {
+		b, err := scanUsageBudget(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan usage budget: %w", err)
+		}
+		budgets = append(budgets, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list usage budgets: %w", err)
+	}
+	return budgets, nil
+}
+
+// UpdateUsageBudget replaces the mutable fields of the budget with b.Handle.
+// uuid, handle, created_at and created_by are never changed (R7).
+func (s *sqlStore) UpdateUsageBudget(b *models.UsageBudget) error {
+	if b == nil {
+		return fmt.Errorf("failed to update usage budget: nil budget")
+	}
+	filters, err := marshalUsageBudgetFilters(b.Filters)
+	if err != nil {
+		return fmt.Errorf("failed to update usage budget: %w", err)
+	}
+	b.UpdatedAt = time.Now()
+	query := `
+		UPDATE usage_budgets SET scope = ?, mode = ?, target = ?, metric = ?, limit_value = ?,
+			window_type = ?, window_unit = ?, window_duration = ?, time_zone = ?, filters = ?, message = ?,
+			updated_by = ?, updated_at = ?
+		WHERE gateway_id = ? AND handle = ?
+	`
+	res, err := s.exec(query, b.Scope, b.Mode, nullIfEmpty(b.Target), b.Metric, b.Limit,
+		b.WindowType, nullIfEmpty(b.WindowUnit), nullIfEmpty(b.WindowDuration), b.TimeZone, filters, nullIfEmpty(b.Message),
+		nullIfEmpty(b.UpdatedBy), b.UpdatedAt, s.gatewayId, b.Handle)
+	if err != nil {
+		return fmt.Errorf("failed to update usage budget: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("%w: usage budget %s", ErrNotFound, b.Handle)
+	}
+	return nil
+}
+
+// DeleteUsageBudget removes the budget with the given handle.
+func (s *sqlStore) DeleteUsageBudget(handle string) error {
+	res, err := s.exec(`DELETE FROM usage_budgets WHERE gateway_id = ? AND handle = ?`, s.gatewayId, handle)
+	if err != nil {
+		return fmt.Errorf("failed to delete usage budget: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("%w: usage budget %s", ErrNotFound, handle)
+	}
+	return nil
+}
+
+func marshalUsageBudgetFilters(f models.UsageBudgetFilters) (any, error) {
+	if f.IsEmpty() {
+		return nil, nil
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		return nil, fmt.Errorf("encode filters: %w", err)
+	}
+	return string(data), nil
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

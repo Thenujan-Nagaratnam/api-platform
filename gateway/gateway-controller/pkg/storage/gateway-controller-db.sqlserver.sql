@@ -286,5 +286,31 @@ CREATE TABLE dbo.secrets (
     PRIMARY KEY (gateway_id, handle)
 );
 
+-- Table for operator-defined usage budgets (token/cost limits per gateway layer)
+IF OBJECT_ID(N'dbo.usage_budgets', N'U') IS NULL
+CREATE TABLE dbo.usage_budgets (
+    uuid NVARCHAR(64) NOT NULL,
+    gateway_id NVARCHAR(64) NOT NULL,
+    handle NVARCHAR(64) NOT NULL,
+    scope NVARCHAR(32) NOT NULL,
+    mode NVARCHAR(32) NOT NULL DEFAULT 'each',
+    target NVARCHAR(255),
+    metric NVARCHAR(32) NOT NULL,
+    limit_value FLOAT NOT NULL,
+    window_type NVARCHAR(32) NOT NULL,
+    window_unit NVARCHAR(32),
+    window_duration NVARCHAR(32),
+    time_zone NVARCHAR(64) NOT NULL DEFAULT 'UTC',
+    filters NVARCHAR(MAX),
+    message NVARCHAR(1024),
+    data_version NVARCHAR(20) NOT NULL DEFAULT '1.0',
+    created_by NVARCHAR(200),
+    updated_by NVARCHAR(200),
+    created_at DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME(),
+    updated_at DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME(),
+    PRIMARY KEY (gateway_id, uuid),
+    UNIQUE(gateway_id, handle)
+);
+
 -- Note: webhook_secrets (per-API HMAC secrets for the websub-hmac-auth policy)
 -- is also owned by event-gateway/gateway-controller/pkg/dbschema — see note above.

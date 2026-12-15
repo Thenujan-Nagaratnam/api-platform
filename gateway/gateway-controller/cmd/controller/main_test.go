@@ -760,6 +760,35 @@ func TestGenerateAuthConfig(t *testing.T) {
 		assert.Equal(t, authConfig.ResourceRoles[postRestAPIs], authConfig.ResourceRoles["POST /rest-apis"])
 	})
 
+	t.Run("Every usage budget route requires admin", func(t *testing.T) {
+		cfg := &config.Config{
+			Controller: config.Controller{
+				Auth: config.AuthConfig{
+					Basic: config.BasicAuth{Enabled: false},
+					IDP:   config.IDPConfig{Enabled: false},
+				},
+			},
+		}
+
+		authConfig, err := generateAuthConfig(cfg)
+		require.NoError(t, err)
+
+		budgetRoutes := []string{
+			"POST /usage-budgets",
+			"GET /usage-budgets",
+			"GET /usage-budgets/{budgetId}",
+			"PUT /usage-budgets/{budgetId}",
+			"DELETE /usage-budgets/{budgetId}",
+		}
+		for _, route := range budgetRoutes {
+			prefixed := route[:strings.Index(route, " ")+1] + managementAPIBasePath + route[strings.Index(route, " ")+1:]
+			require.Contains(t, authConfig.ResourceRoles, prefixed, "no role entry for %q — the endpoint would 403 for every caller", prefixed)
+			assert.Equal(t, []string{"admin"}, authConfig.ResourceRoles[prefixed], "unexpected roles for %q", prefixed)
+			require.Contains(t, authConfig.ResourceRoles, route)
+			assert.Equal(t, []string{"admin"}, authConfig.ResourceRoles[route], "unexpected roles for %q", route)
+		}
+	})
+
 	t.Run("Every Agent management route has a role entry", func(t *testing.T) {
 		cfg := &config.Config{
 			Controller: config.Controller{

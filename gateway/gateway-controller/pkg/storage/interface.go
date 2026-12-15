@@ -301,6 +301,23 @@ type Storage interface {
 	// Used for bulk-sync reconciliation when plans were deleted on the control plane during downtime.
 	DeleteSubscriptionPlansNotIn(ids []string) error
 
+	// SaveUsageBudget inserts a usage budget. Returns ErrConflict when a budget
+	// with the same handle exists for this gateway.
+	SaveUsageBudget(b *models.UsageBudget) error
+
+	// GetUsageBudgetByHandle returns the budget with the given handle, or ErrNotFound.
+	GetUsageBudgetByHandle(handle string) (*models.UsageBudget, error)
+
+	// ListUsageBudgets returns every budget for this gateway, ordered by handle.
+	ListUsageBudgets() ([]*models.UsageBudget, error)
+
+	// UpdateUsageBudget replaces the mutable fields of the budget with b.Handle,
+	// or returns ErrNotFound.
+	UpdateUsageBudget(b *models.UsageBudget) error
+
+	// DeleteUsageBudget removes the budget with the given handle, or returns ErrNotFound.
+	DeleteUsageBudget(handle string) error
+
 	// ========================================
 	// Subscription Methods (application-level API subscriptions)
 	// ========================================

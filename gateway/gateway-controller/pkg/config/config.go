@@ -21,6 +21,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -208,6 +209,30 @@ type Controller struct {
 	Metrics      MetricsConfig      `koanf:"metrics"`
 	Encryption   EncryptionConfig   `koanf:"encryption"`
 	EventHub     EventHubConfig     `koanf:"event_hub"`
+	UsageBudgets UsageBudgetsConfig `koanf:"usage_budgets"`
+}
+
+// UsageBudgetsConfig controls usage-budget enforcement: the controller polls
+// Moesif for per-layer usage, compares it with the budgets managed through
+// /usage-budgets, and pushes the over-budget set to the policy engines.
+// Budgets themselves are never configured here.
+type UsageBudgetsConfig struct {
+	Enabled bool `koanf:"enabled"`
+	// MoesifManagementAPIKey is a Moesif management API key with read:events.
+	// Supply it via the APIP_GW_USAGE_BUDGETS_MOESIF_MANAGEMENT_API_KEY
+	// environment variable; it is never logged.
+	MoesifManagementAPIKey string        `koanf:"moesif_management_api_key"`
+	MoesifBaseURL          string        `koanf:"moesif_base_url"`
+	PollInterval           time.Duration `koanf:"poll_interval"`
+	RequestTimeout         time.Duration `koanf:"request_timeout"`
+	CycleTimeout           time.Duration `koanf:"cycle_timeout"`
+	MaxResponseBytes       int64         `koanf:"max_response_bytes"`
+	MaxPages               int           `koanf:"max_pages"`
+	MaxStaleness           time.Duration `koanf:"max_staleness"`
+	// OnStale is "keep_last" (keep blocking from the last good state) or
+	// "allow_all" (unblock everyone once data is older than MaxStaleness).
+	OnStale         string `koanf:"on_stale"`
+	MaxStateEntries int    `koanf:"max_state_entries"`
 }
 
 // MetricsConfig holds Prometheus metrics server configuration
@@ -1052,6 +1077,18 @@ func textAccessLogStartsWithComponentTag(textFormat string) bool {
 func defaultConfig() *Config {
 	return &Config{
 		Controller: Controller{
+			UsageBudgets: UsageBudgetsConfig{
+				Enabled:          false,
+				MoesifBaseURL:    "https://api.moesif.com",
+				PollInterval:     60 * time.Second,
+				RequestTimeout:   10 * time.Second,
+				CycleTimeout:     45 * time.Second,
+				MaxResponseBytes: 8 << 20,
+				MaxPages:         100,
+				MaxStaleness:     10 * time.Minute,
+				OnStale:          "keep_last",
+				MaxStateEntries:  20000,
+			},
 			Server: ServerConfig{
 				APIPort:                         9090,
 				XDSPort:                         18000,
@@ -1806,6 +1843,9 @@ func (c *Config) Validate() error {
 	}
 
 	// Validate subscriptions configuration (subscription token encryption key when set)
+	if err := c.validateUsageBudgetsConfig(); err != nil {
+		return err
+	}
 	if err := c.validateSubscriptionsConfig(); err != nil {
 		return err
 	}
@@ -2498,5 +2538,40 @@ func (c *Config) validateHTTPListenerConfig() error {
 			httpListener.PathWithEscapedSlashesAction)
 	}
 
+	return nil
+}
+
+// validateUsageBudgetsConfig fails startup when usage budgets are enabled
+// without a key or with unsafe timing; nothing is checked when disabled.
+func (c *Config) validateUsageBudgetsConfig() error {
+	ub := c.Controller.UsageBudgets
+	if !ub.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(ub.MoesifManagementAPIKey) == "" {
+		return fmt.Errorf("controller.usage_budgets.enabled is true but moesif_management_api_key is empty — set APIP_GW_USAGE_BUDGETS_MOESIF_MANAGEMENT_API_KEY")
+	}
+	u, err := url.Parse(ub.MoesifBaseURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return fmt.Errorf("controller.usage_budgets.moesif_base_url must be an https URL")
+	}
+	if ub.PollInterval < 15*time.Second {
+		return fmt.Errorf("controller.usage_budgets.poll_interval must be at least 15s")
+	}
+	if ub.CycleTimeout <= 0 || ub.CycleTimeout >= ub.PollInterval {
+		return fmt.Errorf("controller.usage_budgets.cycle_timeout must be positive and shorter than poll_interval")
+	}
+	if ub.RequestTimeout <= 0 || ub.RequestTimeout > ub.CycleTimeout {
+		return fmt.Errorf("controller.usage_budgets.request_timeout must be positive and at most cycle_timeout")
+	}
+	if ub.MaxResponseBytes <= 0 || ub.MaxPages <= 0 || ub.MaxStateEntries <= 0 {
+		return fmt.Errorf("controller.usage_budgets.max_response_bytes, max_pages and max_state_entries must be positive")
+	}
+	if ub.MaxStaleness < ub.PollInterval {
+		return fmt.Errorf("controller.usage_budgets.max_staleness must be at least poll_interval")
+	}
+	if ub.OnStale != "keep_last" && ub.OnStale != "allow_all" {
+		return fmt.Errorf("controller.usage_budgets.on_stale must be keep_last or allow_all")
+	}
 	return nil
 }

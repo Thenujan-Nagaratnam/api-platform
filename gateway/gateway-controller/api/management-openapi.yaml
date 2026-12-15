@@ -674,6 +674,86 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /usage-budgets:
+    post:
+      summary: Create a usage budget
+      description: Creates a token or cost budget for one gateway layer. Takes effect on the next usage poll.
+      operationId: createUsageBudget
+      x-basicauth-roles: [admin]
+      tags: [Usage Budget Management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UsageBudget' }
+          application/yaml:
+            schema: { $ref: '#/components/schemas/UsageBudget' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageBudget' }
+        '400': { description: Invalid budget, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '409': { description: A budget with this id exists, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Internal error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    get:
+      summary: List usage budgets
+      operationId: listUsageBudgets
+      x-basicauth-roles: [admin]
+      tags: [Usage Budget Management]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageBudgetListResponse' }
+        '500': { description: Internal error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+  /usage-budgets/{budgetId}:
+    parameters:
+      - name: budgetId
+        in: path
+        required: true
+        schema: { type: string }
+        description: The budget id (the `id` field of the budget).
+    get:
+      summary: Get a usage budget
+      operationId: getUsageBudget
+      x-basicauth-roles: [admin]
+      tags: [Usage Budget Management]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UsageBudget' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Internal error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    put:
+      summary: Replace a usage budget
+      description: Replaces every field of the budget. The body id, when present, must equal the path id.
+      operationId: updateUsageBudget
+      x-basicauth-roles: [admin]
+      tags: [Usage Budget Management]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UsageBudget' }
+          application/yaml:
+            schema: { $ref: '#/components/schemas/UsageBudget' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UsageBudget' } } } }
+        '400': { description: Invalid budget, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Internal error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    delete:
+      summary: Delete a usage budget
+      description: Anything the budget blocked is unblocked on the next usage poll.
+      operationId: deleteUsageBudget
+      x-basicauth-roles: [admin]
+      tags: [Usage Budget Management]
+      responses:
+        '204': { description: Deleted }
+        '404': { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '500': { description: Internal error, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+
   /subscriptions:
     post:
       summary: Create a subscription
@@ -4137,6 +4217,80 @@ components:
         count:
           type: integer
 
+    UsageBudget:
+      type: object
+      required: [scope, metric, limit, window]
+      properties:
+        id:
+          type: string
+          description: Budget id, unique per gateway. Required on create; optional on replace (defaults to the path id).
+          pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+          example: project-a-monthly
+        scope:
+          type: string
+          enum: [user, application, project, api, customer, plan]
+          description: The layer whose IDs are counted and blocked.
+        mode:
+          type: string
+          enum: [each, total]
+          default: each
+          description: each gives every entity in the scope its own budget; total gives one budget to `target`.
+        target:
+          type: string
+          maxLength: 255
+          description: The entity ID the budget applies to. Required when mode is total.
+        metric:
+          type: string
+          enum: [tokens, cost]
+          description: tokens is prompt plus completion tokens; cost is the LLM cost in USD.
+        limit:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+        window: { $ref: '#/components/schemas/UsageBudgetWindow' }
+        filters: { $ref: '#/components/schemas/UsageBudgetFilters' }
+        message:
+          type: string
+          maxLength: 1024
+          description: Text for the 429 response body.
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+    UsageBudgetWindow:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [calendar, rolling] }
+        unit:
+          type: string
+          enum: [day, week, month]
+          description: Calendar windows only. Weeks start on Monday.
+        duration:
+          type: string
+          example: 24h
+          description: Rolling windows only. A Go duration between 1m and 2160h.
+        timeZone:
+          type: string
+          default: UTC
+          example: Asia/Colombo
+          description: IANA time zone for calendar boundaries.
+    UsageBudgetFilters:
+      type: object
+      description: Only matching usage counts toward the budget, and only matching requests are blocked. Each list is "any of".
+      properties:
+        api: { type: array, maxItems: 100, items: { type: string } }
+        plan: { type: array, maxItems: 100, items: { type: string } }
+        application: { type: array, maxItems: 100, items: { type: string } }
+        project: { type: array, maxItems: 100, items: { type: string } }
+    UsageBudgetListResponse:
+      type: object
+      required: [usageBudgets, count]
+      properties:
+        usageBudgets:
+          type: array
+          items: { $ref: '#/components/schemas/UsageBudget' }
+        count: { type: integer }
+
     SubscriptionCreateRequest:
       type: object
       required:
@@ -6512,3 +6666,5 @@ tags:
     description: CRUD operations for LLM Proxy configurations
   - name: Secrets Management
     description: CRUD operations for Secrets
+  - name: Usage Budget Management
+    description: CRUD operations for token and cost usage budgets enforced on LLM APIs

@@ -155,6 +155,7 @@ func getFeaturePaths() []string {
 		"features/path-normalization.feature",
 		"features/header-routing.feature",
 		"features/secrets.feature",
+		"features/usage-budgets.feature",
 		"features/template-functions.feature",
 		"features/upstream-connect-timeout.feature",
 		"features/backend-timeout.feature",

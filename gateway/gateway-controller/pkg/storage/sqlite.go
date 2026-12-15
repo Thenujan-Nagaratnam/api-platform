@@ -75,6 +75,36 @@ func newSQLiteStorage(dbPath string, logger *slog.Logger) (*SQLiteStorage, error
 
 const currentSchemaVersion = 5
 
+// usageBudgetsSchemaSQL is the usage_budgets block of gateway-controller-db.sql.
+// It is also run against existing databases at the current schema version,
+// because initSchema applies the full schema file only to empty databases.
+// TestUsageBudgetsSchemaSQLMatchesSchemaFile keeps the two in sync.
+const usageBudgetsSchemaSQL = `-- usage_budgets:begin
+CREATE TABLE IF NOT EXISTS usage_budgets (
+    uuid TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'each',
+    target TEXT,
+    metric TEXT NOT NULL,
+    limit_value REAL NOT NULL,
+    window_type TEXT NOT NULL,
+    window_unit TEXT,
+    window_duration TEXT,
+    time_zone TEXT NOT NULL DEFAULT 'UTC',
+    filters TEXT,
+    message TEXT,
+    data_version TEXT NOT NULL DEFAULT '1.0',
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (gateway_id, uuid),
+    UNIQUE(gateway_id, handle)
+);
+-- usage_budgets:end`
+
 // initSchema creates the database schema if it doesn't exist
 func (s *SQLiteStorage) initSchema() error {
 	var version int
@@ -91,6 +121,8 @@ func (s *SQLiteStorage) initSchema() error {
 		s.logger.Info("Database schema initialized successfully")
 	} else if version != currentSchemaVersion {
 		return fmt.Errorf("unsupported schema version %d, expected %d; delete the database to recreate", version, currentSchemaVersion)
+	} else if _, err := s.db.Exec(usageBudgetsSchemaSQL); err != nil {
+		return fmt.Errorf("failed to ensure usage_budgets table: %w", err)
 	}
 
 	s.logger.Info("Database schema up to date", slog.Int("version", currentSchemaVersion))

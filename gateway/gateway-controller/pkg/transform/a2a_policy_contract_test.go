@@ -159,11 +159,17 @@ func TestA2APolicyIsInTheSystemBuildLock(t *testing.T) {
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &lock))
 
-	for _, entry := range lock.Policies {
-		if entry.Name == constants.A2A_SYSTEM_POLICY_NAME {
-			assert.NotEmpty(t, entry.FilePath, "a local system policy needs a filePath entry")
-			return
-		}
+	// The usage-budget system policy is injected by the controller in the same
+	// way, so the same deploy-time failure applies to it.
+	for _, name := range []string{constants.A2A_SYSTEM_POLICY_NAME, constants.USAGE_BUDGET_SYSTEM_POLICY_NAME} {
+		t.Run(name, func(t *testing.T) {
+			for _, entry := range lock.Policies {
+				if entry.Name == name {
+					assert.NotEmpty(t, entry.FilePath, "a local system policy needs a filePath entry")
+					return
+				}
+			}
+			t.Fatalf("%s is not listed in the system build lock", name)
+		})
 	}
-	t.Fatalf("%s is not listed in the system build lock", constants.A2A_SYSTEM_POLICY_NAME)
 }

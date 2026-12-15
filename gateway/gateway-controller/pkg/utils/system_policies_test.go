@@ -22,8 +22,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/constants"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 	policyenginev1 "github.com/wso2/api-platform/sdk/core/policyengine"
 )
 
@@ -290,4 +292,34 @@ func TestInjectSystemPolicies_PreservesExistingPolicies(t *testing.T) {
 	// Original policies follow
 	assert.Equal(t, "policy1", result[1].Name)
 	assert.Equal(t, "policy2", result[2].Name)
+}
+
+func usageBudgetsEnabledConfig() *config.Config {
+	cfg := &config.Config{}
+	cfg.Controller.UsageBudgets.Enabled = true
+	return cfg
+}
+
+func TestAppendTrailingSystemPolicies_LLMKinds(t *testing.T) {
+	base := make([]policyenginev1.PolicyInstance, 1, 4) // spare capacity: the input must not be written through
+	base[0] = policyenginev1.PolicyInstance{Name: "api-key-auth", Version: "v1", Enabled: true}
+	for _, kind := range []string{models.KindLlmProvider, models.KindLlmProxy} {
+		got := AppendTrailingSystemPolicies(base, usageBudgetsEnabledConfig(), kind)
+		require.Len(t, got, 2, kind)
+		assert.Equal(t, "api-key-auth", got[0].Name)
+		assert.Equal(t, constants.USAGE_BUDGET_SYSTEM_POLICY_NAME, got[1].Name)
+		assert.Equal(t, constants.USAGE_BUDGET_SYSTEM_POLICY_VERSION, got[1].Version)
+		assert.True(t, got[1].Enabled)
+	}
+	assert.Len(t, base, 1)
+	assert.Equal(t, "", base[:2][1].Name, "the caller's backing array must be untouched")
+}
+
+func TestAppendTrailingSystemPolicies_NotAttached(t *testing.T) {
+	base := []policyenginev1.PolicyInstance{{Name: "api-key-auth", Version: "v1"}}
+	for _, kind := range []string{models.KindRestApi, models.KindLlmProviderTemplate, "Mcp", "WebSubApi", ""} {
+		assert.Len(t, AppendTrailingSystemPolicies(base, usageBudgetsEnabledConfig(), kind), 1, kind)
+	}
+	assert.Len(t, AppendTrailingSystemPolicies(base, &config.Config{}, models.KindLlmProvider), 1, "disabled")
+	assert.Len(t, AppendTrailingSystemPolicies(base, nil, models.KindLlmProvider), 1, "nil config")
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/config"
+	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/constants"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 )
 
@@ -333,6 +334,34 @@ func TestRestAPITransformer_EmptyVersionUsesResolvedVersionInChain(t *testing.T)
 	require.Len(t, chain.Policies, 1)
 	assert.Equal(t, "v2", chain.Policies[0].Version,
 		"resolved major version should be stored in the chain, not the original empty string")
+}
+
+func TestRestAPITransformer_UsageBudgetPolicyAppendedForLLMKindsOnly(t *testing.T) {
+	defs := map[string]models.PolicyDefinition{
+		"header-mutate|v2.0.0": {Name: "header-mutate", Version: "v2.0.0"},
+	}
+	sysCfg := &config.Config{}
+	sysCfg.Controller.UsageBudgets.Enabled = true
+	transformer := NewRestAPITransformer(testRouterCfg(), sysCfg, defs)
+
+	for kind, wantBudget := range map[string]bool{
+		models.KindLlmProvider: true, models.KindLlmProxy: true, models.KindRestApi: false,
+	} {
+		cfg := makeRestAPIStoredConfig([]api.Policy{{Name: "header-mutate", Version: ""}}, nil)
+		cfg.Kind = kind
+		rdc, err := transformer.Transform(cfg)
+		require.NoError(t, err, kind)
+		chain, ok := rdc.PolicyChains["GET|/test/hello|main.local"]
+		require.True(t, ok, kind)
+		last := chain.Policies[len(chain.Policies)-1]
+		if wantBudget {
+			require.Len(t, chain.Policies, 2, kind)
+			assert.Equal(t, "header-mutate", chain.Policies[0].Name, "API policies run first")
+			assert.Equal(t, constants.USAGE_BUDGET_SYSTEM_POLICY_NAME, last.Name, kind)
+		} else {
+			require.Len(t, chain.Policies, 1, kind)
+		}
+	}
 }
 
 // TestSanitizeUpstreamDefinitionName verifies that dots and colons are replaced

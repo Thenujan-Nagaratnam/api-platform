@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	api "github.com/wso2/api-platform/gateway/gateway-controller/pkg/api/management"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/metrics"
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
@@ -97,6 +98,7 @@ func TestSQLiteStorage_SchemaInitialization(t *testing.T) {
 		"gateway_states",
 		"applications",
 		"application_api_keys",
+		"usage_budgets",
 	}
 
 	for _, table := range tables {
@@ -1434,4 +1436,75 @@ func TestSQLiteStorage_UpsertConfig(t *testing.T) {
 		assert.Assert(t, err != nil)
 		assert.Assert(t, strings.Contains(err.Error(), "handle"))
 	})
+}
+
+func newTestUsageBudget(handle string) *models.UsageBudget {
+	return &models.UsageBudget{
+		UUID: uuid.New().String(), Handle: handle, Scope: models.UsageBudgetScopeApplication,
+		Mode: models.UsageBudgetModeEach, Metric: models.UsageBudgetMetricTokens, Limit: 5000000,
+		WindowType: models.UsageBudgetWindowCalendar, WindowUnit: models.UsageBudgetUnitWeek, TimeZone: "UTC",
+		Filters: models.UsageBudgetFilters{APIs: []string{"gpt4o-proxy"}},
+		Message: "Weekly budget used.", CreatedBy: "admin", UpdatedBy: "admin",
+	}
+}
+
+func TestUsageBudgetCRUD(t *testing.T) {
+	store := setupTestStorage(t)
+
+	b := newTestUsageBudget("app-weekly")
+	assert.NilError(t, store.SaveUsageBudget(b))
+	assert.Assert(t, IsConflictError(store.SaveUsageBudget(newTestUsageBudget("app-weekly"))))
+
+	got, err := store.GetUsageBudgetByHandle("app-weekly")
+	assert.NilError(t, err)
+	assert.Equal(t, got.UUID, b.UUID)
+	assert.Equal(t, got.Limit, 5000000.0)
+	assert.DeepEqual(t, got.Filters.APIs, []string{"gpt4o-proxy"})
+	assert.Equal(t, got.GatewayID, "platform-gateway-id")
+
+	got.Limit = 7500000.5
+	got.Filters = models.UsageBudgetFilters{}
+	got.UpdatedBy = "ops"
+	assert.NilError(t, store.UpdateUsageBudget(got))
+	again, err := store.GetUsageBudgetByHandle("app-weekly")
+	assert.NilError(t, err)
+	assert.Equal(t, again.Limit, 7500000.5)
+	assert.Assert(t, again.Filters.IsEmpty())
+	assert.Equal(t, again.CreatedBy, "admin")
+	assert.Equal(t, again.UpdatedBy, "ops")
+
+	assert.NilError(t, store.SaveUsageBudget(newTestUsageBudget("a-first")))
+	list, err := store.ListUsageBudgets()
+	assert.NilError(t, err)
+	assert.Equal(t, len(list), 2)
+	assert.Equal(t, list[0].Handle, "a-first")
+
+	assert.NilError(t, store.DeleteUsageBudget("app-weekly"))
+	_, err = store.GetUsageBudgetByHandle("app-weekly")
+	assert.Assert(t, IsNotFoundError(err))
+	assert.Assert(t, IsNotFoundError(store.DeleteUsageBudget("app-weekly")))
+	assert.Assert(t, IsNotFoundError(store.UpdateUsageBudget(newTestUsageBudget("missing"))))
+}
+
+func TestUsageBudgetsTableCreatedOnExistingDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "existing.db")
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	metrics.Init()
+	cfg := BackendConfig{Type: "sqlite", SQLitePath: dbPath, GatewayID: "platform-gateway-id"}
+
+	first, err := NewStorage(cfg, logger)
+	assert.NilError(t, err)
+	_, err = first.(*sqlStore).db.Exec("DROP TABLE usage_budgets") // simulate a database created before this table existed
+	assert.NilError(t, err)
+	assert.NilError(t, first.Close())
+
+	second, err := NewStorage(cfg, logger)
+	assert.NilError(t, err)
+	defer second.Close()
+	assert.NilError(t, second.SaveUsageBudget(newTestUsageBudget("after-upgrade")))
+}
+
+func TestUsageBudgetsSchemaSQLMatchesSchemaFile(t *testing.T) {
+	assert.Assert(t, strings.Contains(schemaSQL, usageBudgetsSchemaSQL),
+		"usageBudgetsSchemaSQL must be byte-identical to the usage_budgets block in gateway-controller-db.sql")
 }

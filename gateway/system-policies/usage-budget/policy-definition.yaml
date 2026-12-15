@@ -1,0 +1,17 @@
+name: wso2_apip_sys_usage_budget
+version: v1.0.0
+description: |
+  The gateway's internal usage-budget system policy. Attached by the gateway
+  controller to the end of every LlmProvider and LlmProxy route chain when
+  controller.usage_budgets is enabled, never by an API author. It blocks
+  callers whose user, application, project, API, billing customer or
+  subscription plan has used up a usage budget (managed through
+  /usage-budgets), using the over-budget set the controller computes from
+  Moesif usage and pushes as the UsageBudgetState lazy resource. Callers are
+  identified after the API's own authentication and subscription policies
+  have run. With no published state every request passes.
+
+parameters:
+  type: object
+  additionalProperties: false
+  properties: {}

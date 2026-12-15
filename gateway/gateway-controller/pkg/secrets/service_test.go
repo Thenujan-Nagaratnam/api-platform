@@ -971,3 +971,11 @@ func TestSecretParams(t *testing.T) {
 	assert.Equal(t, "corr-123", params.CorrelationID)
 	assert.NotNil(t, params.Logger)
 }
+
+func (m *minimalStorage) SaveUsageBudget(*models.UsageBudget) error { return nil }
+func (m *minimalStorage) GetUsageBudgetByHandle(string) (*models.UsageBudget, error) {
+	return nil, storage.ErrNotFound
+}
+func (m *minimalStorage) ListUsageBudgets() ([]*models.UsageBudget, error) { return nil, nil }
+func (m *minimalStorage) UpdateUsageBudget(*models.UsageBudget) error      { return nil }
+func (m *minimalStorage) DeleteUsageBudget(string) error                   { return nil }

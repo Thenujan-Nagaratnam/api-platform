@@ -670,3 +670,9 @@ func TestSnapshotManager_UpdateSnapshot_DPToCPSyncedAPI(t *testing.T) {
 func TestSubscriptionStateTypeURL(t *testing.T) {
 	assert.Equal(t, "api-platform.wso2.org/v1.SubscriptionState", SubscriptionStateTypeURL)
 }
+
+func (m *MockStorage) SaveUsageBudget(*models.UsageBudget) error                  { return nil }
+func (m *MockStorage) GetUsageBudgetByHandle(string) (*models.UsageBudget, error) { return nil, nil }
+func (m *MockStorage) ListUsageBudgets() ([]*models.UsageBudget, error)           { return nil, nil }
+func (m *MockStorage) UpdateUsageBudget(*models.UsageBudget) error                { return nil }
+func (m *MockStorage) DeleteUsageBudget(string) error                             { return nil }

@@ -203,6 +203,15 @@ const (
 	ANALYTICS_SYSTEM_POLICY_NAME    = "wso2_apip_sys_analytics"
 	ANALYTICS_SYSTEM_POLICY_VERSION = "v1"
 
+	// USAGE_BUDGET_SYSTEM_POLICY_NAME is the system policy that blocks callers
+	// over a usage budget (gateway/system-policies/usage-budget). It is appended
+	// after an LLM API's own policies when controller.usage_budgets is enabled,
+	// so authentication and subscription policies have already identified the
+	// caller. The wso2_apip_sys_ prefix keeps it out of the control-plane
+	// manifest, so API authors cannot attach it.
+	USAGE_BUDGET_SYSTEM_POLICY_NAME    = "wso2_apip_sys_usage_budget"
+	USAGE_BUDGET_SYSTEM_POLICY_VERSION = "v1"
+
 	// A2A_SYSTEM_POLICY_NAME is the in-repo policy that answers the A2A requests
 	// the gateway serves itself rather than proxying to the agent behind it
 	// (gateway/system-policies/a2a). It serves a managed public Agent Card, and
