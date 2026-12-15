@@ -32,3 +32,6 @@ platform_gateway_versions = "[{\"version\":\"1.2\",\"latestVersion\":\"v1.2.0\",
 
 [ai_workspace.auth]
 mode = '{{ env "APIP_AIW_AUTH_MODE" "basic" }}'
+
+[ai_workspace.feature_flags]
+agent_proxy_enabled = true
