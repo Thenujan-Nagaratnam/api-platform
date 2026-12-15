@@ -371,6 +371,7 @@ func InitializeScenario(ctx *godog.ScenarioContext) {
 		RegisterTemplateSteps(ctx, testState, httpSteps)
 		RegisterDPToCPSteps(ctx, testState)
 		RegisterModelFailoverSteps(ctx, testState, httpSteps)
+		RegisterConcurrentSteps(ctx)
 	}
 
 	// Register common HTTP and assertion steps

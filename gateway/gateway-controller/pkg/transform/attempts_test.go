@@ -167,3 +167,40 @@ func TestRetryDeclarationErrorsFailTheDeploy(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "POST /orders")
 }
+
+func TestLlmProxyAttemptRouteKeepsTheHopSecretForTheProviderHop(t *testing.T) {
+	cfg := retryRestAPI(map[string]interface{}{"enabled": true}, false)
+	cfg.Kind = models.KindLlmProxy
+	rdc, err := NewRestAPITransformer(testRouterCfg(), &config.Config{}, retryDefs()).Transform(cfg)
+	require.NoError(t, err)
+	_, attemptKey := splitRoutes(t, rdc)
+	assert.False(t, rdc.Routes[attemptKey].Failover.SameUpstream, "a proxy's upstream is a provider route on the gateway itself")
+}
+
+// SC-004: an operation whose retrying policy is switched off builds exactly
+// as the same operation without that policy, apart from the policy's own
+// chain entry. No route, cluster or other chain entry changes.
+func TestRetrierSwitchedOffBuildsAsIfAbsent(t *testing.T) {
+	off := transformRetry(t, map[string]interface{}{"enabled": false}, true)
+
+	without := retryRestAPI(nil, true)
+	spec := without.Configuration.(api.RestAPI)
+	withoutRetrier := []api.Policy{{Name: "sign", Version: "v1"}}
+	spec.Spec.Operations[0].Policies = &withoutRetrier
+	without.Configuration = spec
+	absent, err := NewRestAPITransformer(testRouterCfg(), &config.Config{}, retryDefs()).Transform(without)
+	require.NoError(t, err)
+
+	assert.Equal(t, absent.Routes, off.Routes)
+	assert.Equal(t, absent.UpstreamClusters, off.UpstreamClusters)
+	require.Equal(t, len(absent.PolicyChains), len(off.PolicyChains))
+	for key, chain := range off.PolicyChains {
+		var kept []models.Policy
+		for _, p := range chain.Policies {
+			if p.Name != "retry-on-status" {
+				kept = append(kept, p)
+			}
+		}
+		assert.Equal(t, absent.PolicyChains[key].Policies, kept, key)
+	}
+}

@@ -102,7 +102,6 @@ func TestFailover_FrontRoute(t *testing.T) {
 	assert.Contains(t, r.GetResponseHeadersToRemove(), failover.HeaderUpstreamFailure)
 	assert.NotContains(t, r.GetResponseHeadersToRemove(), failover.HeaderRetry,
 		"the front role must see the retry tag on the final response to answer with the exhaustion error")
-	assert.NotContains(t, r.GetResponseHeadersToRemove(), failover.HeaderExhausted)
 	assert.Contains(t, r.GetRequestHeadersToRemove(), constants.TargetUpstreamHeader)
 	assert.False(t, isFailoverDispatchRoute(r))
 }

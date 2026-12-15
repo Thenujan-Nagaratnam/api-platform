@@ -809,7 +809,7 @@ func (t *Translator) TranslateConfigs(
 		"*": {},
 	}
 
-	// model-failover dispatch routes live on the internal dispatch listener,
+	// Per-attempt routes of split operations live on the internal listener,
 	// never on a client-facing virtual host.
 	var dispatchRoutes []*route.Route
 	for _, r := range allRoutes {
@@ -1360,7 +1360,7 @@ func (t *Translator) createListener(virtualHosts []*route.VirtualHost, isHTTPS b
 	}
 	httpFilters = append(httpFilters, luaFilter)
 
-	// model-failover: take the hop secret off provider-hop requests before
+	// Split operations: take the hop secret off backend-hop requests before
 	// they are forwarded (see failoverLocalReplyConfig).
 	hopFilter, err := createFailoverHopFilter()
 	if err != nil {
@@ -1412,8 +1412,8 @@ func (t *Translator) createListener(virtualHosts []*route.VirtualHost, isHTTPS b
 		NormalizePath:                wrapperspb.Bool(!t.routerConfig.HTTPListener.DisablePathNormalization),
 		MergeSlashes:                 !t.routerConfig.HTTPListener.DisablePathNormalization,
 		PathWithEscapedSlashesAction: convertPathWithEscapedSlashesAction(t.routerConfig.HTTPListener.PathWithEscapedSlashesAction),
-		// Scoped by the hop secret, so it only ever touches model-failover's
-		// dispatch-to-provider loopback requests.
+		// Scoped by the hop secret, so it only ever touches a per-attempt
+		// route's loopback requests to a provider route.
 		LocalReplyConfig: failoverLocalReplyConfig(true),
 	}
 

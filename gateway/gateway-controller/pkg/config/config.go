@@ -628,19 +628,20 @@ type RouterConfig struct {
 	// HTTPListener configuration
 	HTTPListener HTTPListenerConfig `koanf:"http_listener"`
 
-	// Failover configures routes generated for the model-failover policy.
+	// Failover configures the routes of operations split for policy retries
+	// (see package attempts).
 	Failover RouterFailoverConfig `koanf:"failover"`
 }
 
-// RouterFailoverConfig configures the Envoy retry loop behind model-failover.
+// RouterFailoverConfig configures the Envoy retry loop behind a split operation.
 type RouterFailoverConfig struct {
 	// MaxRequestBodyBytes is the request body Envoy buffers so a failover
 	// attempt can resend it. A larger request is still served, by the first
-	// target only: Envoy disables retries for a body it could not buffer.
+	// attempt only: Envoy disables retries for a body it could not buffer.
 	MaxRequestBodyBytes uint64 `koanf:"max_request_body_bytes"`
 }
 
-// DefaultFailoverMaxRequestBodyBytes is the default model-failover retry buffer.
+// DefaultFailoverMaxRequestBodyBytes is the default retry buffer.
 const DefaultFailoverMaxRequestBodyBytes = uint64(4 * 1024 * 1024)
 
 // RouterUpstream holds upstream-side configuration (TLS and timeouts for Envoy upstream).
@@ -2449,7 +2450,7 @@ func (c *Config) IsAccessLogsEnabled() bool {
 }
 
 // validateRouterFailoverConfig validates router.failover. A zero buffer would
-// silently disable every model-failover retry, so it defaults rather than
+// silently disable every policy retry, so it defaults rather than
 // being accepted; an oversized one is rejected.
 func (c *Config) validateRouterFailoverConfig() error {
 	fo := &c.Router.Failover

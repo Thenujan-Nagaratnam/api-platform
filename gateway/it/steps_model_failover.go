@@ -422,6 +422,17 @@ spec:
 		return nil
 	})
 
+	ctx.Step(`^the mock LLM "([^"]*)" last request header "([^"]*)" should contain "([^"]*)"$`, func(name, header, want string) error {
+		st, err := mockLLMLast(name)
+		if err != nil {
+			return err
+		}
+		if got := st.Last.Headers[strings.ToLower(header)]; !strings.Contains(got, want) {
+			return fmt.Errorf("mock LLM %s last request header %s = %q, want it to contain %q", name, header, got, want)
+		}
+		return nil
+	})
+
 	ctx.Step(`^the mock LLM "([^"]*)" last request should not have header "([^"]*)"$`, func(name, header string) error {
 		st, err := mockLLMLast(name)
 		if err != nil {

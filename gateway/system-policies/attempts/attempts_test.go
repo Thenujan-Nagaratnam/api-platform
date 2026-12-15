@@ -55,6 +55,9 @@ func TestFrontStartsAScopeAndStripsClientHeaders(t *testing.T) {
 	if reg.Len() != 1 {
 		t.Fatal("a scope is open")
 	}
+	if r := attempts.CurrentRequest(sh); r == nil || r.ScopeID() != id {
+		t.Fatal("the front route exposes the request handle to policies after it")
+	}
 }
 
 // run drives one client request through front → attempts → front, with each

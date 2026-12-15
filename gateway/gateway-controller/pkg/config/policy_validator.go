@@ -98,6 +98,9 @@ func (pv *PolicyValidator) ValidateRestAPIPolicies(apiConfig *api.RestAPI) []Val
 			}
 		}
 	}
+	if len(errors) == 0 {
+		errors = pv.ValidateRetryPlans(apiConfig.Spec)
+	}
 
 	return errors
 }
@@ -155,27 +158,44 @@ func (pv *PolicyValidator) ValidateAgentPolicies(agentConfig *api.AgentConfigura
 // LLM->RestAPI transform (e.g. upstream auth) are intentionally not validated here so the
 // semantics match the REST API path, which only validates user-authored policies.
 func (pv *PolicyValidator) ValidateLLMProviderPolicies(cfg *api.LLMProviderConfiguration) []ValidationError {
-	return pv.validateLLMPolicyRefs(cfg.Spec.GlobalPolicies, cfg.Spec.OperationPolicies, cfg.Spec.Policies)
+	// A provider's only attached provider is itself.
+	attached := attachedProviders{cfg.Metadata.Name: true}
+	return pv.validateLLMPolicyRefs(cfg.Spec.GlobalPolicies, cfg.Spec.OperationPolicies, cfg.Spec.Policies, attached)
 }
 
 // ValidateLLMProxyPolicies validates all policy references in an LLM proxy configuration.
 // See ValidateLLMProviderPolicies for the rationale on validating the source configuration.
 func (pv *PolicyValidator) ValidateLLMProxyPolicies(cfg *api.LLMProxyConfiguration) []ValidationError {
-	return pv.validateLLMPolicyRefs(cfg.Spec.GlobalPolicies, cfg.Spec.OperationPolicies, cfg.Spec.Policies)
+	var attached attachedProviders
+	// A malformed provider list is reported by the LLM validator; references
+	// are then left unchecked rather than all reported as unknown.
+	if list, err := models.NormaliseLLMProxyAttachments(cfg.Spec); err == nil {
+		attached = attachedProviders{}
+		for _, a := range list {
+			attached[a.EffectiveName()] = true
+		}
+	}
+	return pv.validateLLMPolicyRefs(cfg.Spec.GlobalPolicies, cfg.Spec.OperationPolicies, cfg.Spec.Policies, attached)
 }
 
 // validateLLMPolicyRefs validates the three policy collections shared by LLM providers and
 // proxies: api-level (global) policies, operation-level policies, and the deprecated policies
 // list. Every collection gets its name/version reference resolved and its params validated
 // against the definition's declared parameter schema. An empty version resolves to the latest
-// available version (handled by ResolvePolicyVersion).
-func (pv *PolicyValidator) validateLLMPolicyRefs(globalPolicies *[]api.Policy, operationPolicies *[]api.OperationPolicy, legacyPolicies *[]api.LLMPolicy) []ValidationError {
+// available version (handled by ResolvePolicyVersion). Params a definition
+// marks as naming an attached provider must name one of attached.
+func (pv *PolicyValidator) validateLLMPolicyRefs(globalPolicies *[]api.Policy, operationPolicies *[]api.OperationPolicy, legacyPolicies *[]api.LLMPolicy, attached attachedProviders) []ValidationError {
 	var errors []ValidationError
 
 	// Global (api-level) policies carry params on the policy itself, so reuse validatePolicy.
 	if globalPolicies != nil {
 		for i, policy := range *globalPolicies {
-			errors = append(errors, pv.validatePolicy(policy, fmt.Sprintf("spec.globalPolicies[%d]", i))...)
+			fieldPath := fmt.Sprintf("spec.globalPolicies[%d]", i)
+			errs := pv.validatePolicy(policy, fieldPath)
+			errors = append(errors, errs...)
+			if len(errs) == 0 && policy.Params != nil {
+				errors = append(errors, pv.validateProviderReferences(policy.Name, policy.Version, *policy.Params, fieldPath+".params", attached)...)
+			}
 		}
 	}
 
@@ -189,8 +209,9 @@ func (pv *PolicyValidator) validateLLMPolicyRefs(globalPolicies *[]api.Policy, o
 				continue
 			}
 			for j := range policy.Paths {
-				errors = append(errors, pv.validateAttachedPolicyParams(policyDef, policy.Paths[j].Params,
-					fmt.Sprintf("%s.paths[%d]", fieldPath, j))...)
+				pathField := fmt.Sprintf("%s.paths[%d]", fieldPath, j)
+				errors = append(errors, pv.validateAttachedPolicyParams(policyDef, policy.Paths[j].Params, pathField)...)
+				errors = append(errors, providerReferenceErrors(policyDef, policy.Paths[j].Params, pathField+".params", attached)...)
 			}
 		}
 	}
@@ -205,8 +226,9 @@ func (pv *PolicyValidator) validateLLMPolicyRefs(globalPolicies *[]api.Policy, o
 				continue
 			}
 			for j := range policy.Paths {
-				errors = append(errors, pv.validateAttachedPolicyParams(policyDef, policy.Paths[j].Params,
-					fmt.Sprintf("%s.paths[%d]", fieldPath, j))...)
+				pathField := fmt.Sprintf("%s.paths[%d]", fieldPath, j)
+				errors = append(errors, pv.validateAttachedPolicyParams(policyDef, policy.Paths[j].Params, pathField)...)
+				errors = append(errors, providerReferenceErrors(policyDef, policy.Paths[j].Params, pathField+".params", attached)...)
 			}
 		}
 	}

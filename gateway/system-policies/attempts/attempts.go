@@ -166,6 +166,7 @@ func (p *Policy) frontRequest(ctx context.Context, reqCtx *policy.RequestHeaderC
 		return jsonResponse(http.StatusServiceUnavailable, busyBody)
 	}
 	reqCtx.SharedContext.Metadata[metaScopeID] = id
+	attempts.BindRequest(reqCtx.SharedContext, p.reg, id)
 	return policy.UpstreamRequestHeaderModifications{
 		HeadersToSet:    map[string]string{attempts.HeaderScope: id},
 		HeadersToRemove: clientInternalHeaders(reqCtx.Headers),
@@ -215,6 +216,7 @@ func (p *Policy) attemptRequest(ctx context.Context, reqCtx *policy.RequestHeade
 		return jsonResponse(http.StatusInternalServerError, rejectedBody)
 	}
 	attempts.Bind(reqCtx.SharedContext, a)
+	attempts.BindRequest(reqCtx.SharedContext, p.reg, id)
 	reqCtx.SharedContext.Metadata[metaScopeID] = id
 	return policy.UpstreamRequestHeaderModifications{
 		HeadersToSet:    map[string]string{attempts.HeaderHop: p.hopSecret},

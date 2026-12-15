@@ -54,6 +54,13 @@ const (
 	RunningAsAttempt       = "attempt"
 )
 
+// SelectedProviderKey is the request metadata key through which a policy
+// picks the upstream an attempt goes to. A policy whose execution condition
+// reads it (such as an LlmProxy's per-provider transformer or credential)
+// depends on that choice, so on a split operation it runs on every attempt,
+// after the choice for that attempt is made.
+const SelectedProviderKey = "selected_provider"
+
 // Limits are the gateway-wide bounds.
 type Limits struct {
 	// MaxRetries caps the retries of one client request across every
@@ -168,7 +175,11 @@ func PlanChain(chain []models.Policy, defs Definitions, limits Limits, isGateway
 			p.FrontIndexes = append(p.FrontIndexes, i)
 			continue
 		}
-		switch behaviors[i].EffectiveRuns() {
+		runs := behaviors[i].EffectiveRuns()
+		if dependsOnSelectedUpstream(pol) && runs == models.RunsOnClientRequest {
+			runs = models.RunsOnEveryAttempt
+		}
+		switch runs {
 		case models.RunsOnEveryAttempt:
 			p.AttemptIndexes = append(p.AttemptIndexes, i)
 		case models.RunsOnBoth:
@@ -180,6 +191,10 @@ func PlanChain(chain []models.Policy, defs Definitions, limits Limits, isGateway
 		}
 	}
 	return p, nil
+}
+
+func dependsOnSelectedUpstream(p models.Policy) bool {
+	return p.ExecutionCondition != nil && strings.Contains(*p.ExecutionCondition, SelectedProviderKey)
 }
 
 func canRetryOf(b *models.RetryBehavior) *models.CanRetry {

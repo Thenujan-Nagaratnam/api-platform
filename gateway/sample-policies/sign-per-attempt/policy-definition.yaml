@@ -1,0 +1,37 @@
+name: sign-per-attempt
+version: v1.0.0
+displayName: Sign Per Attempt
+description: |
+  Sample policy for the gateway's per-attempt retry hop. It signs every request
+  it sends to the backend with a keyed hash over the method, path, a timestamp
+  and the attempt number. It never asks for a retry itself; when another policy
+  on the operation does, each attempt gets its own timestamp and signature,
+  because the policy runs again for every attempt.
+
+  The backend receives `x-signature: t=<unix nanoseconds>,a=<attempt>,v1=<hex>`,
+  where v1 is HMAC-SHA3-256 of "<method>\n<path>\n<t>\n<a>" under `key`.
+
+# How this policy takes part in the gateway's retry hop.
+retryBehavior:
+  # Sign each attempt as it is sent. No canRetry: this policy never retries,
+  # so on its own it doesn't split an operation.
+  runs: onEveryAttempt
+
+parameters:
+  type: object
+  additionalProperties: false
+  properties:
+    key:
+      type: string
+      minLength: 32
+      description: Signing key. Use {{ secret "handle" }} rather than a literal value.
+    header:
+      type: string
+      minLength: 1
+      default: x-signature
+      description: Header the signature is sent in.
+  required: [key]
+
+systemParameters:
+  type: object
+  properties: {}

@@ -571,7 +571,9 @@ def validation():
         ("primary-provider", {"chains": [{"primary": t("openai-a", "m"), "fallbacks": [t("openai-b", "m")]}]}),
         ("duplicate-primary", {"chains": ok_chain()["chains"] * 2}),
         ("unknown-provider", {"chains": [{"primary": {"model": "m"}, "fallbacks": [{"provider": "not-attached", "model": "m"}]}]}),
-        ("duplicate-target", {"chains": [{"primary": {"model": "m"}, "fallbacks": [t("openai-a", "m")]}]}),
+        # A fallback repeating the primary's provider and model is rejected by
+        # the policy when it loads, not at registration: the schema can't see
+        # which provider the primary is.
         ("too-many", {"chains": [{"primary": {"model": "m"}, "fallbacks": [t("openai-b", f"m{i}") for i in range(10)]}]}),
         ("status-404", ok_chain(failoverOn={"statusCodes": [404]})),
         ("status-dup", ok_chain(failoverOn={"statusCodes": [503, 503]})),
@@ -698,15 +700,10 @@ pm.test("did not wait for the hanging attempt", () => pm.expect(pm.response.resp
         call("Gemini path model: 429 falls back to the second model", "pgemini", served_by("mock-llm-openai-a"),
              body=GEMINI_BODY, path="models/gemini-2.5-pro:generateContent?alt=sse"),
         count("a", 2), last("a", GEMINI_PATH_CHECKS + HIDDEN_HEADERS, "second model in the path"),
-        request("Rejected: path that fixes the model", "POST", "ctrl", "llm-providers",
-                provider_yaml_with_failover("bad-gemini", {"targets": [{"model": "g1"}, {"model": "g2"}]}, template="gemini",
-                                            path="/models/gemini-2.5-pro:generateContent"),
-                body_type="application/yaml",
-                tests='pm.test("rejected (400)", () => pm.response.to.have.status(400));\npm.test("asks for a wildcard path", () => pm.expect(pm.response.text()).to.include("use a wildcard path"));'),
         request("Rejected: target naming another provider", "POST", "ctrl", "llm-providers",
                 provider_yaml_with_failover("bad-cross", {"targets": [{"model": "m1"}, {"provider": "someone-else", "model": "m2"}]}),
                 body_type="application/yaml",
-                tests='pm.test("rejected (400)", () => pm.response.to.have.status(400));\npm.test("points to an LlmProxy", () => pm.expect(pm.response.text()).to.include("LlmProxy"));'),
+                tests='pm.test("rejected (400)", () => pm.response.to.have.status(400));\npm.test("names the unattached provider", () => pm.expect(pm.response.text()).to.include("is not attached"));'),
     ]
     return folder("11 Provider-mode model failover", items,
                   "model-failover on an LlmProvider: fallback across its own models, reset, timeout, pass-through, exhaustion, suspension, nesting under a proxy, and the registration rules.")
@@ -780,7 +777,7 @@ def cleanup():
     proxies = ["basic", "allow", "notimeout", "conn", "noconn", "cross", "twomodels", "exh",
                "susp", "reprobe", "allsusp", "global", "nested", "keyed", "rrfirst"]
     bad = ["empty-chains", "old-targets", "no-fallbacks", "primary-provider", "duplicate-primary",
-           "unknown-provider", "duplicate-target", "too-many", "status-404", "status-dup",
+           "unknown-provider", "too-many", "status-404", "status-dup",
            "timeout-zero", "timeout-big", "threshold-zero", "suspend-long", "probes-high", "recover-zero",
            "internal-key", "router", "rrafter"]
     items = []

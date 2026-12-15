@@ -11836,62 +11836,6 @@
           ]
         },
         {
-          "name": "Rejected: duplicate-target",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/yaml"
-              }
-            ],
-            "url": {
-              "raw": "http://{{host}}:{{ctrl_port}}/api/management/v1/llm-proxies",
-              "protocol": "http",
-              "host": [
-                "{{host}}"
-              ],
-              "port": "{{ctrl_port}}",
-              "path": [
-                "api",
-                "management",
-                "v1",
-                "llm-proxies"
-              ]
-            },
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "{{admin_user}}",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{admin_pass}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "apiVersion: gateway.api-platform.wso2.com/v1\nkind: LlmProxy\nmetadata:\n  name: mfe{{run}}-bad-duplicate-target\nspec:\n  displayName: mfe{{run}}-bad-duplicate-target\n  version: v1.0\n  context: /mfe{{run}}-bad-duplicate-target\n  provider:\n    id: mfe{{run}}-openai-a\n  additionalProviders:\n    - id: mfe{{run}}-openai-b\n    - id: mfe{{run}}-dead\n    - id: mfe{{run}}-anthropic\n      transformer:\n        type: openai-to-anthropic-transformer\n        version: v0\n        params:\n          model: claude-default\n  operationPolicies:\n    - name: model-failover\n      version: v0\n      paths:\n        - path: /chat/completions\n          methods: [POST]\n          params: {\"chains\": [{\"primary\": {\"model\": \"m\"}, \"fallbacks\": [{\"provider\": \"mfe{{run}}-openai-a\", \"model\": \"m\"}]}]}\n"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"invalid configuration is rejected (400)\", () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Rejected: too-many",
           "request": {
             "method": "POST",
@@ -15323,63 +15267,6 @@
           ]
         },
         {
-          "name": "Rejected: path that fixes the model",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/yaml"
-              }
-            ],
-            "url": {
-              "raw": "http://{{host}}:{{ctrl_port}}/api/management/v1/llm-providers",
-              "protocol": "http",
-              "host": [
-                "{{host}}"
-              ],
-              "port": "{{ctrl_port}}",
-              "path": [
-                "api",
-                "management",
-                "v1",
-                "llm-providers"
-              ]
-            },
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "{{admin_user}}",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{admin_pass}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "apiVersion: gateway.api-platform.wso2.com/v1\nkind: LlmProvider\nmetadata:\n  name: mfe{{run}}-bad-gemini\nspec:\n  displayName: mfe{{run}}-bad-gemini\n  version: v1.0\n  template: gemini\n  context: /mfe{{run}}-bad-gemini\n  upstream:\n    url: http://mock-llm-openai-a:8080\n    auth:\n      type: api-key\n      header: Authorization\n      value: Bearer mfe{{run}}-bad-gemini-key\n  accessControl:\n    mode: allow_all\n  operationPolicies:\n    - name: model-failover\n      version: v0\n      paths:\n        - path: /models/gemini-2.5-pro:generateContent\n          methods: [POST]\n          params: {\"chains\": [{\"primary\": {\"model\": \"g1\"}, \"fallbacks\": [{\"model\": \"g2\"}]}]}\n"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"rejected (400)\", () => pm.response.to.have.status(400));",
-                  "pm.test(\"asks for a wildcard path\", () => pm.expect(pm.response.text()).to.include(\"use a wildcard path\"));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Rejected: target naming another provider",
           "request": {
             "method": "POST",
@@ -15430,7 +15317,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"rejected (400)\", () => pm.response.to.have.status(400));",
-                  "pm.test(\"points to an LlmProxy\", () => pm.expect(pm.response.text()).to.include(\"LlmProxy\"));"
+                  "pm.test(\"names the unattached provider\", () => pm.expect(pm.response.text()).to.include(\"is not attached\"));"
                 ]
               }
             }
@@ -18367,54 +18254,6 @@
                 "v1",
                 "llm-proxies",
                 "mfe{{run}}-bad-unknown-provider"
-              ]
-            },
-            "auth": {
-              "type": "basic",
-              "basic": [
-                {
-                  "key": "username",
-                  "value": "{{admin_user}}",
-                  "type": "string"
-                },
-                {
-                  "key": "password",
-                  "value": "{{admin_pass}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"not left behind\", () => pm.expect(pm.response.code).to.be.oneOf([200, 204, 404]));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Delete leftover bad-duplicate-target",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "http://{{host}}:{{ctrl_port}}/api/management/v1/llm-proxies/mfe{{run}}-bad-duplicate-target",
-              "protocol": "http",
-              "host": [
-                "{{host}}"
-              ],
-              "port": "{{ctrl_port}}",
-              "path": [
-                "api",
-                "management",
-                "v1",
-                "llm-proxies",
-                "mfe{{run}}-bad-duplicate-target"
               ]
             },
             "auth": {

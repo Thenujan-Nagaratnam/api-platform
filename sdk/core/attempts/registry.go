@@ -90,8 +90,9 @@ type scope struct {
 	allowances map[string]int
 	used       map[string]int
 
-	giveUp *policy.ImmediateResponse
-	state  map[string]map[string]interface{}
+	giveUp  *policy.ImmediateResponse
+	state   map[string]map[string]interface{}
+	onClose []func()
 }
 
 // Registry holds the scopes of in-flight client requests.
@@ -205,8 +206,22 @@ func (r *Registry) Close(id string) (Outcome, bool) {
 		return Outcome{}, false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return Outcome{Attempts: s.attempt, LastResponded: s.responded, GiveUp: s.giveUp}, true
+	out := Outcome{Attempts: s.attempt, LastResponded: s.responded, GiveUp: s.giveUp}
+	hooks := s.onClose
+	s.onClose = nil
+	s.mu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+	return out, true
+}
+
+func (r *Registry) onClose(id string, fn func()) {
+	if s := r.lookup(id); s != nil {
+		s.mu.Lock()
+		s.onClose = append(s.onClose, fn)
+		s.mu.Unlock()
+	}
 }
 
 func (r *Registry) requestRetry(id, policyName, reason string, giveUp *policy.ImmediateResponse) bool {
@@ -255,14 +270,25 @@ func (r *Registry) set(id, policyName, key string, value interface{}) {
 	m[key] = value
 }
 
-// Sweep removes expired scopes.
+// Sweep removes expired scopes and runs their close hooks.
 func (r *Registry) Sweep() {
 	now := r.now()
+	var expired []*scope
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for id, s := range r.scopes {
 		if !now.Before(s.expires) {
 			delete(r.scopes, id)
+			expired = append(expired, s)
+		}
+	}
+	r.mu.Unlock()
+	for _, s := range expired {
+		s.mu.Lock()
+		hooks := s.onClose
+		s.onClose = nil
+		s.mu.Unlock()
+		for _, fn := range hooks {
+			fn()
 		}
 	}
 }

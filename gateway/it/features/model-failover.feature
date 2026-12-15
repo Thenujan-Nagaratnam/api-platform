@@ -168,18 +168,21 @@ Feature: Model failover across an ordered chain of LLM targets
 
   Scenario: Invalid model-failover configuration is rejected at registration
     Given I authenticate using basic auth as "admin"
-    When I deploy this LLM proxy configuration:
+    When I create this LLM provider:
       """
       apiVersion: gateway.api-platform.wso2.com/v1
-      kind: LlmProxy
+      kind: LlmProvider
       metadata:
-        name: mf-invalid-proxy
+        name: mf-invalid
       spec:
-        displayName: mf-invalid-proxy
+        displayName: mf-invalid
         version: v1.0
-        context: /mf-invalid-proxy
-        provider:
-          id: mf-invalid-missing-provider
+        template: openai
+        context: /mf-invalid
+        upstream:
+          url: http://mock-llm-openai-a:8080
+        accessControl:
+          mode: allow_all
         operationPolicies:
           - name: model-failover
             version: v0
@@ -190,11 +193,11 @@ Feature: Model failover across an ordered chain of LLM targets
                   chains:
                     - primary: {model: m}
                       fallbacks:
-                        - provider: not-attached
-                          model: n
+                        - model: n
                   perAttemptTimeout: 0s
       """
     Then the response status code should be 400
+    And the response body should contain "perAttemptTimeout"
 
   # ==================== US3: cross-provider failover ====================
 
@@ -578,38 +581,6 @@ Feature: Model failover across an ordered chain of LLM targets
     And the mock LLM "openai-a" last request should not have header "x-wso2-attempt-hop"
     And I send a DELETE request to the "gateway-controller" service at "/llm-providers/mfp-gemini"
 
-  Scenario: A provider path that fixes the model is rejected
-    Given I authenticate using basic auth as "admin"
-    When I create this LLM provider:
-      """
-      apiVersion: gateway.api-platform.wso2.com/v1
-      kind: LlmProvider
-      metadata:
-        name: mfp-gemini-fixed
-      spec:
-        displayName: mfp-gemini-fixed
-        version: v1.0
-        template: gemini
-        context: /mfp-gemini-fixed
-        upstream:
-          url: http://mock-llm-openai-a:8080
-        accessControl:
-          mode: allow_all
-        operationPolicies:
-          - name: model-failover
-            version: v0
-            paths:
-              - path: /models/gemini-2.5-pro:generateContent
-                methods: [POST]
-                params:
-                  chains:
-                    - primary: {model: gemini-2.5-pro}
-                      fallbacks:
-                        - model: gemini-2.5-flash
-      """
-    Then the response status code should be 400
-    And the response body should contain "use a wildcard path"
-
   Scenario: A provider target naming another provider is rejected
     Given I authenticate using basic auth as "admin"
     When I create this LLM provider:
@@ -641,7 +612,7 @@ Feature: Model failover across an ordered chain of LLM targets
                           model: gpt-b1
       """
     Then the response status code should be 400
-    And the response body should contain "LlmProxy"
+    And the response body should contain "is not attached"
 
   # ==================== Chains keyed by the requested model (specs/003-model-keyed-chains) ====================
 
@@ -715,18 +686,21 @@ Feature: Model failover across an ordered chain of LLM targets
 
   Scenario: Round-robin placed after model-failover on the same operation is rejected
     Given I authenticate using basic auth as "admin"
-    When I deploy this LLM proxy configuration:
+    When I create this LLM provider:
       """
       apiVersion: gateway.api-platform.wso2.com/v1
-      kind: LlmProxy
+      kind: LlmProvider
       metadata:
-        name: mfc-rr-after-proxy
+        name: mfc-rr-after
       spec:
-        displayName: mfc-rr-after-proxy
+        displayName: mfc-rr-after
         version: v1.0
-        context: /mfc-rr-after-proxy
-        provider:
-          id: mfc-rr-after-missing
+        template: openai
+        context: /mfc-rr-after
+        upstream:
+          url: http://mock-llm-openai-a:8080
+        accessControl:
+          mode: allow_all
         operationPolicies:
           - name: model-failover
             version: v0
@@ -735,9 +709,9 @@ Feature: Model failover across an ordered chain of LLM targets
                 methods: [POST]
                 params:
                   chains:
-                    - primary: {model: gpt-4o}
+                    - primary: {model: gpt-a1}
                       fallbacks:
-                        - model: gpt-4o-mini
+                        - model: gpt-a2
           - name: model-round-robin
             version: v1
             paths:
@@ -745,7 +719,7 @@ Feature: Model failover across an ordered chain of LLM targets
                 methods: [POST]
                 params:
                   models:
-                    - model: gpt-4o
+                    - model: gpt-a1
       """
     Then the response status code should be 400
     And the response body should contain "must come before"

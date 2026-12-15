@@ -60,6 +60,12 @@ policies:
     gomodule: github.com/wso2/gateway-controllers/policies/mcp-rewrite@v1
   - name: mcp-spec-validation
     gomodule: github.com/wso2/gateway-controllers/policies/mcp-spec-validation@v0
+  - name: model-failover
+    filePath: ./dev-policies/model-failover
+  - name: retry-on-status
+    filePath: ./dev-policies/retry-on-status
+  - name: sign-per-attempt
+    filePath: ./dev-policies/sign-per-attempt
   - name: model-round-robin
     gomodule: github.com/wso2/gateway-controllers/policies/model-round-robin@v1
   - name: model-weighted-round-robin
@@ -67,7 +73,7 @@ policies:
   - name: nvidia-nemoguard-content-safety
     pipPackage: github.com/wso2/gateway-controllers/policies/nvidia-nemoguard-content-safety@v0
   - name: oauth2-generator
-    gomodule: github.com/wso2/gateway-controllers/policies/oauth2-generator@v0
+    filePath: ./dev-policies/oauth2-generator
   - name: opaque-token-auth
     gomodule: github.com/wso2/gateway-controllers/policies/opaque-token-auth@v1
   - name: openai-to-anthropic-transformer

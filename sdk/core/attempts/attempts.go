@@ -72,8 +72,63 @@ const (
 )
 
 // metadataKey is where the system policy leaves the current attempt in the
-// per-stream SharedContext.
-const metadataKey = "wso2.attempts.current"
+// per-stream SharedContext; requestKey is where it leaves the client
+// request's handle, on both routes.
+const (
+	metadataKey = "wso2.attempts.current"
+	requestKey  = "wso2.attempts.request"
+)
+
+// Request is one client request on a split operation. It is available on the
+// front route (to policies that run once per client request) and on every
+// attempt, so a policy's once-per-request part can leave state for its
+// per-attempt part.
+type Request struct {
+	scopeID string
+	reg     *Registry
+}
+
+// ScopeID is the request's scope id.
+func (r *Request) ScopeID() string { return r.scopeID }
+
+// Get returns the value policyName stored under key for this client request.
+func (r *Request) Get(policyName, key string) (interface{}, bool) {
+	return r.reg.get(r.scopeID, policyName, key)
+}
+
+// Set stores a value for policyName under key for this client request.
+func (r *Request) Set(policyName, key string, value interface{}) {
+	r.reg.set(r.scopeID, policyName, key, value)
+}
+
+// OnClose runs fn once when the client request finishes, or when its scope
+// expires unfinished. Use it to give back resources an abandoned request
+// would otherwise hold.
+func (r *Request) OnClose(fn func()) {
+	r.reg.onClose(r.scopeID, fn)
+}
+
+// CurrentRequest returns the client request this stream belongs to, or nil
+// when the operation is not split.
+func CurrentRequest(shared *policy.SharedContext) *Request {
+	if shared == nil || shared.Metadata == nil {
+		return nil
+	}
+	r, _ := shared.Metadata[requestKey].(*Request)
+	return r
+}
+
+// BindRequest records the request handle for scope id in shared. Only the
+// gateway's system policy calls it.
+func BindRequest(shared *policy.SharedContext, reg *Registry, id string) {
+	if shared == nil || reg == nil || id == "" {
+		return
+	}
+	if shared.Metadata == nil {
+		shared.Metadata = map[string]interface{}{}
+	}
+	shared.Metadata[requestKey] = &Request{scopeID: id, reg: reg}
+}
 
 // Current returns the attempt this stream belongs to, or nil when the
 // operation is not split (no policy on it can retry). It is available in

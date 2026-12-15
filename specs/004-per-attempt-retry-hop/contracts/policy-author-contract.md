@@ -38,30 +38,38 @@ retryBehavior:
       allowed: onlyIf
       onlyIf: { runsBeforeThisPolicy: true, paramNotSet: "models[].provider" }
 
-# set-headers (api-key credentials): never retries, but must run again on every attempt
+# sign-per-attempt (sample): never retries, but must run again on every attempt
 retryBehavior:
   runs: onEveryAttempt
 ```
 
+On an LlmProxy, a policy whose execution condition reads `selected_provider` (the per-provider transformers and credentials) runs on every attempt without declaring anything; other undeclared policies run once per client request.
+
 ## Runtime behaviour the gateway guarantees
 
-| Policy returns (response phase) | Gateway does |
+Policies use `github.com/wso2/api-platform/sdk/core/attempts`:
+
+| Policy calls (response phase) | Gateway does |
 |---|---|
-| plain modifications | Passes the response on; no retry caused by this policy |
-| `RetryAttempt{Reason}` | Resends the original request, if the operation's budget and this policy's max attempts allow; the next attempt's `Attempt()` shows the requester and reason |
-| `StopAttempts{Response}` | No more attempts; the client gets `Response` (or the current response) with every internal tag removed |
+| returns plain modifications | Passes the response on; no retry caused by this policy |
+| returns `attempts.Retry(shared, name, reason, giveUp)` with attempts left | Resends the original request; on the next attempt `attempts.Current(shared)` shows `Number`, `RequestedBy` and `Reason` |
+| returns `attempts.Retry(...)` with this policy's attempts used up | No retry; the call returns `giveUp` (or a plain pass), which the client gets with every internal tag removed |
 
 | Also guaranteed | |
 |---|---|
 | Per-request policies run once per client request | Per-attempt policies run once per attempt |
 | No retry after a response starts streaming | Internal `x-wso2-attempt-*` headers never reach a client or a backend, and are stripped when a client sends them |
-| A body over `router.attempts.max_request_body_bytes` is sent once | `Attempt()` is nil on unsplit operations |
+| A body over `router.failover.max_request_body_bytes` (4 MiB default) is sent once | `attempts.Current` is nil on unsplit operations |
+| Per-policy state across attempts: `Attempt.Get`/`Set`; per-request state and close hooks: `attempts.CurrentRequest` | Transport failures reported to policies declaring `seesConnectionFailures`: `attempts.TransportFailure` |
 
 ## Registration errors
 
+Checked when the API is deployed, planning each operation (API-level policies, then operation-level) the way the gateway builds it:
+
 | Condition | Result |
 |---|---|
-| A `maxAttempts*` source is missing, not a number, or below 1 (for example `maxAttemptsFromParam` names an unset param) | `400` naming the policy and key |
-| Operation's combined retries exceed `router.attempts.max_retries` | `400` naming the cap |
+| A `maxAttempts*` or per-attempt-timeout source is missing, the wrong type, or out of range | `400` naming the operation, the policy and the param |
+| Operation's combined retries exceed 10 (a gateway constant) | `400` naming the operation and the cap |
 | An `x-wso2-refers-to: attached-provider` value is not attached | `400` with the field path |
 | A `sameOperation` rule is broken | `400` naming both policies and the rule |
+| A definition's `retryBehavior` block is malformed | the gateway refuses to start |

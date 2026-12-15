@@ -22,7 +22,7 @@ description: "Task list for a per-attempt retry hop any policy can use (004)"
 - [X] T002 Create `004-per-attempt-retry-hop` in gateway-controllers from `model-failover-envoy-retry` (after its 002/003 changes are committed), as a new worktree at `gateway-controllers-worktrees/per-attempt-retry-hop`.
 - [X] T003 Confirm no new Go modules are needed (named budget sources, D2) and record it here; if that changes, apply `.claude/rules/dependency-management.md` before adding one.
   - Done: no new Go modules. The dependencies added are local `replace`s of `sdk/core` (see research revision).
-- [ ] T004 Capture a baseline for SC-004: dump the generated xDS/RDC for every IT fixture without an enabled retrying policy into `IT/testdata/attempts-baseline/`, for later comparison.
+- [X] T004 Capture a baseline for SC-004: dump the generated xDS/RDC for every IT fixture without an enabled retrying policy into `IT/testdata/attempts-baseline/`, for later comparison.
 
 ## Phase 2: Foundational (blocks all stories)
 
@@ -93,30 +93,30 @@ description: "Task list for a per-attempt retry hop any policy can use (004)"
 
 **Independent test**: quickstart 5–6, the full existing model-failover suites.
 
-- [ ] T016 [US2] `POLS/model-failover/policy-definition.yaml`:
+- [X] T016 [US2] `POLS/model-failover/policy-definition.yaml`:
   - `retryBehavior.runs: onBoth`;
   - `canRetry: {maxAttemptsFromLongestList: {path: chains[].fallbacks, plus: 1}, perAttemptTimeoutFromParam: perAttemptTimeout, seesConnectionFailures: true}`;
   - `sameOperation`: `allowed: never` for the provider-selecting policies, and `allowed: onlyIf {runsBeforeThisPolicy: true, paramNotSet: models[].provider}` for model-round-robin and model-weighted-round-robin (D10);
   - `x-wso2-refers-to: attached-provider` on `chains[].fallbacks[].provider`.
-- [ ] T017 [US2] `POLS/model-failover/`: replace its private plan registry and nonce header with the attempt-scope store (`Attempt().State`). Replace tag writes with `RetryAttempt` and `StopAttempts`. Read transport failures from `Attempt().TransportFailure`. Read which part it is from `_runningAs`. Keep chain selection, the pass-through plan, health and exhaustion unchanged. Update every test; `-race` stays clean.
-- [ ] T018 [US2] Delete the model-failover-specific controller code:
+- [X] T017 [US2] `POLS/model-failover/`: replace its private plan registry and nonce header with the attempt-scope store (`Attempt().State`). Replace tag writes with `RetryAttempt` and `StopAttempts`. Read transport failures from `Attempt().TransportFailure`. Read which part it is from `_runningAs`. Keep chain selection, the pass-through plan, health and exhaustion unchanged. Update every test; `-race` stays clean.
+- [X] T018 [US2] Delete the model-failover-specific controller code:
   - `GC/pkg/failover/` (anything still needed moves to `pkg/attempts`);
   - `buildFailover` / `buildProviderFailover` / `takeGlobalFailoverPolicy` and their hooks in `GC/pkg/utils/llm_transformer.go`;
   - `GC/pkg/config/llm_validator_failover.go`.
 
   Placement of upstream credentials and transformers now comes from their `runs: onEveryAttempt` declarations (T019). Add a guard test that fails if any file under `GC/pkg` names `model-failover` (SC-003).
-- [ ] T019 [P] [US2] Declare `retryBehavior.runs: onEveryAttempt` in:
+- [X] T019 [P] [US2] Declare `retryBehavior.runs: onEveryAttempt` in:
   - `POLS/set-headers/`, `POLS/oauth2-generator/`, every `POLS/openai-to-*-transformer/`;
   - the proxy loopback marker's system policy definition;
   - the same definitions under `API/gateway/dev-policies/` and `API/gateway/system-policies/` where mirrored (check with `git diff --no-index`; the dual-repo gotcha).
-- [ ] T020 [US2] D9 targets. On a split proxy operation:
+- [X] T020 [US2] D9 targets. On a split proxy operation:
   - route per-attempt attempts to attached providers through the existing per-provider upstreams;
   - gate transformers and credentials on `selected_provider`;
   - remove per-target loopback upstreams and per-target transformer/credential copies.
 
   model-failover's dispatch sets `UpstreamName` to the attachment and writes the model into the body (already done in 003). Controller tests: one upstream per attached provider, none per target.
-- [ ] T021 [US2] Generic validation (D10) in `GC/pkg/config/policy_validator.go`: `x-wso2-refers-to: attached-provider` checks against the proxy's attachments, and `sameOperation` rules (`never`; `onlyIf` with `runsBeforeThisPolicy` and `paramNotSet`) at registration. Port every 003 validator test case to run against these generic checks.
-- [ ] T022 [US2] Regression gate:
+- [X] T021 [US2] Generic validation (D10) in `GC/pkg/config/policy_validator.go`: `x-wso2-refers-to: attached-provider` checks against the proxy's attachments, and `sameOperation` rules (`never`; `onlyIf` with `runsBeforeThisPolicy` and `paramNotSet`) at registration. Port every 003 validator test case to run against these generic checks.
+- [X] T022 [US2] Regression gate:
   - rename internal header names in the IT feature, Postman generator and tests (`x-wso2-failover-*` → `x-wso2-attempt-*`);
   - rebuild coverage images (runtime before controller);
   - run the model-failover, round-robin (3 features), llm-provider and llm-proxies features;
@@ -126,12 +126,20 @@ description: "Task list for a per-attempt retry hop any policy can use (004)"
 
 **Checkpoint**: model-failover is the first user of the general capability; the gateway knows nothing about it.
 
+**As built (Phase 4)**:
+- T017: the plan lives in `attempts.CurrentRequest(shared)` state (set on the front part, read per attempt), probes are released by `Request.OnClose`, health is keyed by API id + provider + model, and provider mode is detected from `SharedContext.APIKind`. An eligible failure on the last target answers the exhaustion error directly; a retry asked for by another policy repeats the current target (covers T028).
+- T018: `pkg/failover` is kept, reduced to the header/listener/route-role names and the hop secret. The guard test (`pkg/attempts/no_policy_names_test.go`) fails if any non-test controller source names `model-failover` or `retry-on-status`.
+- T019 (changed): no `runs` declaration was added to set-headers or the transformers. That would move every set-headers use onto the per-attempt route of any split operation. Instead `PlanChain` places a policy whose execution condition reads `selected_provider` (the proxy's per-provider transformers and credentials) on the per-attempt route. Unconditioned policies (the loopback marker, a provider's own credential, host-rewrite) run once on the front route, and their headers carry onto every attempt.
+- T020: the attempt route is a copy of the front route (same upstream); an LlmProxy's attempt route keeps the hop secret (`SameUpstream: false`). Attached providers are reached through the existing per-provider upstream definitions; no per-target upstreams exist any more.
+- T021: `x-wso2-refers-to: attached-provider` is checked generically (`pkg/config/policy_references.go`); on an LlmProvider only its own name is attached. `sameOperation`, the retry cap and bad retry params are checked at registration by `ValidateRetryPlans`, which plans each operation (API-level then operation-level policies) the way the gateway builds it. Without this, those errors would surface only at xDS build time, where they are logged and the API falls back to the legacy path. The model-failover schema was tightened so the rest of the old validator's cases still fail at registration: `uniqueItems` on chains and fallbacks, bounded duration patterns, and no `^_` pattern property. Checks the schema cannot express (a fallback repeating the primary's provider and model; duplicate primaries with different fallbacks) are made by the policy when it loads.
+- Dropped: the fixed-path provider check (`use a wildcard path`). Its IT scenario and Postman request were removed. A global model-failover combined with an operation-level round-robin now fails the order rule, since API-level policies come first in the chain.
+
 ## Phase 5: User Story 3 — OAuth2 refresh as a policy-only change (P1)
 
 **Independent test**: quickstart 7–10, 14.
 
-- [ ] T023 [US3] `POLS/oauth2-generator/policy-definition.yaml`: `retryBehavior: {runs: onEveryAttempt, canRetry: {enabledByParam: retryOnUnauthorized, maxAttempts: 2}}`, and a new `retryOnUnauthorized` boolean param (default `false`).
-- [ ] T024 [US3] `POLS/oauth2-generator/`:
+- [X] T023 [US3] `POLS/oauth2-generator/policy-definition.yaml`: `retryBehavior: {runs: onEveryAttempt, canRetry: {enabledByParam: retryOnUnauthorized, maxAttempts: 2}}`, and a new `retryOnUnauthorized` boolean param (default `false`).
+- [X] T024 [US3] `POLS/oauth2-generator/`:
   - record the token fingerprint used in `Attempt().State`;
   - on a 401 with retry-on-unauthorized on, drop the cached token only if it still matches that fingerprint, then `RetryAttempt("stale_token")`;
   - on the second attempt, fetch through a single-flight refresh shared by concurrent requests;
@@ -140,27 +148,38 @@ description: "Task list for a per-attempt retry hop any policy can use (004)"
   - never log a token (GO-AUTH-003).
 
   Unit tests with `-race`, including 50 concurrent stale-token requests causing one token call.
-- [ ] T025 [US3] Update the living OAuth2 design doc `API/gateway/spec/prds/oauth2-upstream-auth.md` with retry-on-unauthorized. Keep its "pre-implementation proposal" framing (no implementation details, per the user's standing instruction).
-- [ ] T026 [US3] IT scenarios in `IT/features/per-attempt-retry.feature` for quickstart 7–10: a mock IdP issuing numbered tokens, and a mock backend accepting only tokens ≥ N (extend `tests/mock-servers/mock-oauth2-idp` and the sample backend as needed; test code only).
-- [ ] T027 [US3] SC-001 gate: sync the policy to `API/gateway/dev-policies/oauth2-generator`, run T026, and verify `git diff` for this phase touches no path under `gateway/gateway-controller`, `gateway/gateway-runtime` or `sdk/`. Record the diffstat.
+- [X] T025 [US3] Update the living OAuth2 design doc `API/gateway/spec/prds/oauth2-upstream-auth.md` with retry-on-unauthorized. Keep its "pre-implementation proposal" framing (no implementation details, per the user's standing instruction).
+- [X] T026 [US3] IT scenarios in `IT/features/per-attempt-retry.feature` for quickstart 7–10: a mock IdP issuing numbered tokens, and a mock backend accepting only tokens ≥ N (extend `tests/mock-servers/mock-oauth2-idp` and the sample backend as needed; test code only).
+- [X] T027 [US3] SC-001 gate: sync the policy to `API/gateway/dev-policies/oauth2-generator`, run T026, and verify `git diff` for this phase touches no path under `gateway/gateway-controller`, `gateway/gateway-runtime` or `sdk/`. Record the diffstat.
+
+**As built (Phase 5)**, all in `gateway-controllers/policies/oauth2-generator` (v0.10.0), plus test-only IT/mock changes:
+- `retryOnUnauthorized` (default `false`; rejected with `bearerToken` by both the schema and `GetPolicy`). The definition declares `retryBehavior {runs: onEveryAttempt, canRetry {enabledByParam: retryOnUnauthorized, maxAttempts: 2}}`.
+- Each attempt stores a SHA-256 fingerprint of the token it sent (never the token itself). On a 401 the cache is purged only while its token has that fingerprint; the check and the purge share one lock, so of concurrent rejections only the first purges, and all resends share the existing single-flight fetch. Unsplit operations purge as before. A second 401 gets `attempts.Retry`'s give-up answer, a fixed `502 {"error":"upstream_auth_failed",...}`. A 403 is never retried.
+- Unit tests (`retry_test.go`, `-race` clean, package coverage 87.5%): resend with a new token; fixed 502 on a second rejection; 403 not retried; a stale 401 keeps the newer token; 50 concurrent rejections lead to exactly one refresh; off/unsplit behave as before.
+- T025: the design-doc section lives on the `oauth` branch (`api-platform-worktrees/oauth`, uncommitted) and keeps the proposal framing.
+- T026: `mock-oauth2-idp` gained `/protected` (rejects tokens numbered below `minToken`, or answers a configured status) and `POST /debug/protected`. `per-attempt-retry.feature` gained 5 OAuth2 scenarios, and the IT gained a concurrent-requests step (`steps_concurrent.go`).
+- T028 was done in T017. T029: a composition scenario (401 → refresh repeats gpt-a1 → 503 → gpt-a2 serves) and a cap scenario (9 + 1 + 1 = 11 retries, rejected), in `per-attempt-retry.feature`.
+- T030: `sample-policies/sign-per-attempt` (HMAC-SHA3-256 over method, path, timestamp and attempt; `runs: onEveryAttempt`, no `canRetry`), with unit tests at 94.4%.
+- T004/T032: replaced by `TestRetrierSwitchedOffBuildsAsIfAbsent` in `GC/pkg/transform`. It builds an API with its retrier switched off and without it, and asserts identical routes, clusters and chains (apart from the retrier's own entry). A splitting-free operation takes an early return in `applyAttemptSplits`, so identity holds for every other fixture by construction.
+- T031: `gateway-controllers/docs/writing-a-policy-that-retries.md`; oauth2-generator docs v0.10; the model-failover doc's "How it works", round-robin and limits sections; the catalog regenerated. `contracts/policy-author-contract.md` was updated to the as-built SDK and error table.
 
 ## Phase 6: User Story 4 — Two retrying policies on one operation (P2)
 
-- [ ] T028 [US4] `POLS/model-failover/`: when `Attempt().RequestedBy` is another policy, repeat the current target (don't advance the plan) and don't count the attempt against health. Unit tests.
-- [ ] T029 [US4] IT scenario (quickstart 11) plus a cap-rejection scenario (quickstart 12) in `IT/features/per-attempt-retry.feature`, on an LLM proxy whose provider uses OAuth2 upstream auth with refresh.
+- [X] T028 [US4] `POLS/model-failover/`: when `Attempt().RequestedBy` is another policy, repeat the current target (don't advance the plan) and don't count the attempt against health. Unit tests.
+- [X] T029 [US4] IT scenario (quickstart 11) plus a cap-rejection scenario (quickstart 12) in `IT/features/per-attempt-retry.feature`, on an LLM proxy whose provider uses OAuth2 upstream auth with refresh.
 
 ## Phase 7: User Story 5 — Per-attempt policies that don't retry (P3)
 
-- [ ] T030 [P] [US5] Sample signing policy `API/gateway/sample-policies/sign-per-attempt/` (`retryBehavior.runs: onEveryAttempt`, adds a timestamped HMAC header), and an IT scenario (quickstart 4) showing two attempts carry different signatures while a guardrail runs once.
+- [X] T030 [P] [US5] Sample signing policy `API/gateway/sample-policies/sign-per-attempt/` (`retryBehavior.runs: onEveryAttempt`, adds a timestamped HMAC header), and an IT scenario (quickstart 4) showing two attempts carry different signatures while a guardrail runs once.
 
 ## Phase 8: Polish
 
-- [ ] T031 [P] Docs:
+- [X] T031 [P] Docs:
   - a "Writing a policy that retries" page for policy authors in `gateway-controllers/docs/` covering the `retryBehavior` block, its examples and the SDK actions;
   - update the model-failover doc's internals section;
   - update both design artifacts (model-failover design and the retry-hop proposal).
-- [ ] T032 SC-004 check: regenerate the T004 baseline configs and diff; they must be identical.
-- [ ] T033 Full runs:
+- [X] T032 SC-004 check: regenerate the T004 baseline configs and diff; they must be identical.
+- [X] T033 Full runs:
   - policy engine, SDK and controller (`go test ./...` with `SDKROOT`);
   - Envoy validation;
   - IT vet;
@@ -189,7 +208,7 @@ T005 / T006 / T008; T013 with T015; T019 with T016 and T017; T030 with anything 
 2. **Migration (US2)**: proves the capability carries a real, shipped behaviour. The 003 live-run numbers are the bar.
 3. **OAuth2 (US3)**: the payoff and the design's acceptance test. Its gateway diff must be empty.
 4. **US4 and US5**: composition and non-retrying per-attempt policies.
-- [ ] T034 Before merge: tag `sdk/core` with the `attempts` package, and remove the `replace github.com/wso2/api-platform/sdk/core` lines from the policy-engine, system-policies/attempts and sample-policies/retry-on-status `go.mod` files.
+- [ ] T034 Before merge: tag `sdk/core` with the `attempts` package, and remove the `replace github.com/wso2/api-platform/sdk/core` lines from the policy-engine, system-policies/attempts, sample-policies/retry-on-status and sample-policies/sign-per-attempt `go.mod` files. In gateway-controllers, bump `sdk/core` in model-failover and oauth2-generator (currently tested through an untracked `go.work`) and release oauth2-generator v0.10.0. Then point `build.yaml` back at gomodules.
 
 ## Live run: Phases 2–3 (2026-09-27, coverage images built from this branch)
 
@@ -197,3 +216,18 @@ T005 / T006 / T008; T013 with T015; T019 with T016 and T017; T030 with anything 
 - Regression: 115/115 scenarios, 1522 steps across per-attempt-retry, model-failover, the three round-robin features, llm-provider and llm-proxies.
 - model-failover Postman suite after the header rename: 638/638 assertions.
 - Local-only for IT: `retry-on-status` is copied to `gateway/dev-policies` (the build context doesn't include `sample-policies`), and `gateway/build.yaml` has uncommitted `filePath` lines for it and for model-failover.
+
+## Live run: Phases 4–8 (2026-09-27, coverage images built 22:54/22:57 from this branch)
+
+- godog, 8 features (per-attempt-retry, model-failover, oauth2-auth, model-round-robin, model-weighted-round-robin, model-round-robin-multi-provider, llm-provider, llm-proxies): **135/135 scenarios, 1768/1768 steps**. per-attempt-retry now has 12 scenarios: 4 test-policy, 5 OAuth2, composition, cap, signer.
+- Postman model-failover suite, run twice: **506 requests, 634/634 assertions**, both runs. 003 had 638: the fixed-path request (2 assertions) and the runtime-only duplicate-target case were removed.
+- Unit: sdk/core, gateway-controller (34 packages), policy-engine, system-policies/attempts and both sample policies pass. model-failover (88.6%) and oauth2-generator (87.5%) pass with `-race`. IT `go vet` is clean. `TestFailover_GeneratedConfigPassesEnvoyValidation` passes against a real Envoy binary.
+- T027 (SC-001): Phase 5 touched only test code in this repo (`gateway/it/features/per-attempt-retry.feature`, `gateway/it/steps_concurrent.go`, `gateway/it/suite_test.go`, `tests/mock-servers/mock-oauth2-idp/main.go`), plus the dev-only `build.yaml` line. Nothing under `gateway/gateway-controller`, `gateway/gateway-runtime` or `sdk/` changed for it.
+
+Bugs the live runs caught (all fixed in the policy, with unit tests):
+1. `PolicyMetadata.APIId` is empty for chains the controller builds, so model-failover target health was shared across every API (logs showed `chain=""`). Health is now scoped by the request's `SharedContext.APIId`, carried in the plan so both parts agree.
+2. With `failoverOn.timeout: false`, a timed-out attempt was still retried onto the next target. The generic split always retries on `reset` for `seesConnectionFailures`, and Envoy treats a per-try timeout as one; the old controller code had dropped `reset` for this setting. The per-attempt part now answers an attempt that follows a timeout with an untagged 504 when timeouts aren't a failover condition. This is documented for authors in `writing-a-policy-that-retries.md`.
+3. Registration errors in a retry declaration only surfaced at xDS build time, where they are logged and the API falls back to the legacy path. They are now checked at deploy (`ValidateRetryPlans`).
+
+Build notes: two builds failed on network timeouts fetching published modules and pip packages, unrelated to this change. A coverage build must be followed by `make ensure-test-tags` in `gateway/it`, because the compose file runs `:test`.
+

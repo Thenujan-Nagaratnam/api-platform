@@ -143,13 +143,13 @@ type Route struct {
 	// listener-wide by per_connection_buffer_limit_bytes.
 	MaxRequestBodyBytes int64
 
-	// Failover marks a route produced by the model-failover expansion (see
-	// package failover). Nil for every other route. It is an Envoy-side concern
+	// Failover marks a front or per-attempt route of an operation split for
+	// policy retries (see packages attempts and failover). Nil for every other route. It is an Envoy-side concern
 	// only: the policy engine learns the role from the chain's own params.
 	Failover *RouteFailover
 }
 
-// RouteFailover carries the Envoy settings for a model-failover route.
+// RouteFailover carries the Envoy settings for a route of a split operation.
 type RouteFailover struct {
 	// Role is "front" (client-facing route with the Envoy retry policy) or
 	// "dispatch" (internal-listener route each attempt passes through).
@@ -161,10 +161,10 @@ type RouteFailover struct {
 	PerTryTimeout time.Duration
 	RouteTimeout  time.Duration
 	RetryOn       string
-	// SameUpstream is true on a dispatch route that forwards to the real
-	// provider (model-failover on an LlmProvider). The internal listener's
-	// hop filter must then strip the hop secret here; a proxy-mode dispatch
-	// route (false) disables it so the secret reaches the provider hop.
+	// SameUpstream is true on a per-attempt route that forwards to the real
+	// backend. The internal listener's hop filter must then strip the hop
+	// secret here; an LlmProxy's per-attempt route (false) forwards to a
+	// provider route on the gateway itself, so the secret is kept for it.
 	SameUpstream bool
 }
 

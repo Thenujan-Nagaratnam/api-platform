@@ -186,3 +186,35 @@ func TestTransportFailure(t *testing.T) {
 		t.Fatal("internal header detection")
 	}
 }
+
+func TestRequestHandleSharesStateWithAttemptsAndRunsCloseHooks(t *testing.T) {
+	r, c := newTestRegistry()
+	id, _ := r.Begin("op", map[string]int{"p": 2}, time.Second)
+	front := &policy.SharedContext{Metadata: map[string]interface{}{}}
+	BindRequest(front, r, id)
+	req := CurrentRequest(front)
+	req.Set("p", "plan", "chain-a")
+	closed := 0
+	req.OnClose(func() { closed++ })
+	a, _ := r.Arrive(id, "op")
+	if v, _ := a.Get("p", "plan"); v != "chain-a" {
+		t.Fatal("the front part's state is visible to attempts")
+	}
+	r.Close(id)
+	r.Close(id)
+	if closed != 1 {
+		t.Fatalf("close hook runs once, ran %d", closed)
+	}
+
+	id2, _ := r.Begin("op", nil, time.Second)
+	BindRequest(front, r, id2)
+	CurrentRequest(front).OnClose(func() { closed++ })
+	c.advance(2 * time.Second)
+	r.Sweep()
+	if closed != 2 {
+		t.Fatal("an expired scope's hooks run on sweep")
+	}
+	if CurrentRequest(&policy.SharedContext{}) != nil {
+		t.Fatal("no request on unsplit operations")
+	}
+}

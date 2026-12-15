@@ -16,6 +16,7 @@ use (
 	./gateway/it
 	./gateway/sample-policies/transform-payload-case
 	./gateway/sample-policies/retry-on-status
+	./gateway/sample-policies/sign-per-attempt
 	./gateway/system-policies/a2a
 	./gateway/system-policies/analytics
 	./gateway/system-policies/attempts

@@ -75,7 +75,9 @@ func (t *RestAPITransformer) applyAttemptSplits(rdc *models.RuntimeDeployConfig,
 
 			attempt := *front
 			attempt.MatchHeaders = attemptHeaders
-			attempt.Failover = &models.RouteFailover{Role: string(failover.RoleDispatch), ChainID: token, SameUpstream: true}
+			// An LlmProxy's upstream is the gateway's own provider route, one
+			// more hop away; every other kind forwards to the real backend.
+			attempt.Failover = &models.RouteFailover{Role: string(failover.RoleDispatch), ChainID: token, SameUpstream: cfg.Kind != models.KindLlmProxy}
 			rdc.Routes[attemptKey] = &attempt
 
 			front.Failover = &models.RouteFailover{

@@ -175,3 +175,17 @@ func TestValidateRetryBehavior(t *testing.T) {
 	assert.NoError(t, none.Validate())
 	assert.Equal(t, models.RunsOnClientRequest, none.EffectiveRuns())
 }
+
+func TestPoliciesConditionedOnTheSelectedUpstreamRunOnEveryAttempt(t *testing.T) {
+	cond := "'selected_provider' in request.Metadata && request.Metadata['selected_provider'] == 'b'"
+	transformer := pol("guard", "v1.0.0", nil)
+	transformer.ExecutionCondition = &cond
+	other := "request.Metadata['x'] == 'y'"
+	unrelated := pol("guard", "v1.0.0", nil)
+	unrelated.ExecutionCondition = &other
+
+	p, err := plan(t, pol("failover", "v0.1.0", failoverParams(1)), transformer, unrelated)
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 2}, p.FrontIndexes, "an unrelated condition keeps the default placement")
+	assert.Equal(t, []int{0, 1}, p.AttemptIndexes, "a policy reading the selected upstream follows each attempt's choice")
+}

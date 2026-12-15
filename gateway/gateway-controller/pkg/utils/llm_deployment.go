@@ -309,7 +309,12 @@ func (s *LLMDeploymentService) DeployLLMProviderConfiguration(params LLMDeployme
 	// Mirrors the REST API path (ValidateRestAPIPolicies); an unresolvable policy name or
 	// version fails the deploy instead of being silently dropped by the runtime transform.
 	if s.policyValidator != nil {
-		if policyErrors := s.policyValidator.ValidateLLMProviderPolicies(&renderedProvider); len(policyErrors) > 0 {
+		policyErrors := s.policyValidator.ValidateLLMProviderPolicies(&renderedProvider)
+		if len(policyErrors) == 0 {
+			// Planned on the derived operations, as the gateway will build them.
+			policyErrors = s.policyValidator.ValidateRetryPlans(apiConfig.Spec)
+		}
+		if len(policyErrors) > 0 {
 			errs := make([]string, 0, len(policyErrors))
 			for i, e := range policyErrors {
 				params.Logger.Warn("Policy validation error", slog.String("field", e.Field), slog.String("message", e.Message))
@@ -495,7 +500,12 @@ func (s *LLMDeploymentService) DeployLLMProxyConfiguration(params LLMDeploymentP
 	// Mirrors the REST API path (ValidateRestAPIPolicies); an unresolvable policy name or
 	// version fails the deploy instead of being silently dropped by the runtime transform.
 	if s.policyValidator != nil {
-		if policyErrors := s.policyValidator.ValidateLLMProxyPolicies(&renderedProxy); len(policyErrors) > 0 {
+		policyErrors := s.policyValidator.ValidateLLMProxyPolicies(&renderedProxy)
+		if len(policyErrors) == 0 {
+			// Planned on the derived operations, as the gateway will build them.
+			policyErrors = s.policyValidator.ValidateRetryPlans(apiConfig.Spec)
+		}
+		if len(policyErrors) > 0 {
 			errs := make([]string, 0, len(policyErrors))
 			for i, e := range policyErrors {
 				params.Logger.Warn("Policy validation error", slog.String("field", e.Field), slog.String("message", e.Message))

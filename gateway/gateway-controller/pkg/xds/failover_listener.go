@@ -45,8 +45,8 @@ import (
 	"github.com/wso2/api-platform/gateway/gateway-controller/pkg/models"
 )
 
-// applyRouteFailover turns a route the RDC marked for model-failover into its
-// front or dispatch form. See package failover for the two-route model.
+// applyRouteFailover turns a route the RDC marked as part of a split operation
+// into its front or per-attempt (dispatch) form. See package failover for the two-route model.
 func (t *Translator) applyRouteFailover(r *route.Route, rdcRoute *models.Route) {
 	fo := rdcRoute.Failover
 	if fo == nil {
@@ -234,7 +234,7 @@ func createFailoverHopFilter() (*hcm.HttpFilter, error) {
 }
 
 // createFailoverDispatchResources builds the internal listener every
-// model-failover attempt passes through, its route configuration, and the
+// attempt of a split operation passes through, its route configuration, and the
 // internal cluster front routes retry against.
 func (t *Translator) createFailoverDispatchResources(dispatchRoutes []*route.Route) (*listener.Listener, *route.RouteConfiguration, *cluster.Cluster, error) {
 	routes := SortRoutesByPriority(dispatchRoutes)

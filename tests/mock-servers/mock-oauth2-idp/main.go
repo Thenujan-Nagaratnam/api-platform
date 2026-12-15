@@ -37,7 +37,14 @@
 //	                     use this to confirm the gateway cached a token instead
 //	                     of calling the IdP on every request, and to confirm a
 //	                     refresh happened after expiry.
-//	POST /debug/reset    Clears the request history (call between test flows).
+//	POST /debug/reset    Clears the request history and the protected resource's
+//	                     settings (call between test flows).
+//	ANY  /protected      A resource that checks the Bearer token this mock issued:
+//	                     401 unless the token's sequence number is at least
+//	                     minToken (default 0, accepting any issued token), or the
+//	                     configured status when one is set. Counts every call in
+//	                     /debug/stats as protectedRequestCount.
+//	POST /debug/protected  {"minToken": N, "status": S} sets how /protected answers.
 //	GET  /healthz        Liveness probe.
 package main
 
@@ -79,6 +86,11 @@ var (
 	tokenSeq    int
 	history     []tokenRequestRecord
 	failCounter int // requests failed so far under the current failFirstN - see handleToken
+
+	// protectedMinToken, protectedStatus and protectedCount drive /protected.
+	protectedMinToken int
+	protectedStatus   int
+	protectedCount    int
 )
 
 // tokenRequestRecord captures one /oauth2/token call for later inspection via
@@ -177,6 +189,8 @@ func main() {
 	mux.HandleFunc("POST /oauth2/token", handleToken)
 	mux.HandleFunc("GET /debug/stats", handleStats)
 	mux.HandleFunc("POST /debug/reset", handleReset)
+	mux.HandleFunc("/protected", handleProtected)
+	mux.HandleFunc("POST /debug/protected", handleConfigureProtected)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
@@ -404,8 +418,9 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"tokenRequestCount": len(history),
-		"history":           history,
+		"tokenRequestCount":     len(history),
+		"protectedRequestCount": protectedCount,
+		"history":               history,
 	})
 }
 
@@ -414,6 +429,7 @@ func handleReset(w http.ResponseWriter, r *http.Request) {
 	history = nil
 	tokenSeq = 0
 	failCounter = 0
+	protectedMinToken, protectedStatus, protectedCount = 0, 0, 0
 	mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -425,4 +441,55 @@ func writeJSONError(w http.ResponseWriter, status int, errCode, description stri
 		"error":             errCode,
 		"error_description": description,
 	})
+}
+
+// handleProtected stands in for a backend that validates this mock's tokens:
+// it rejects a token issued before protectedMinToken, as a backend does when
+// the IdP revokes or rotates a token the gateway still has cached.
+func handleProtected(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	protectedCount++
+	minToken, status := protectedMinToken, protectedStatus
+	mu.Unlock()
+
+	if status != 0 {
+		writeJSONError(w, status, "configured_status", "status set via /debug/protected")
+		return
+	}
+	seq, ok := issuedTokenSeq(r.Header.Get("Authorization"))
+	if !ok || seq < minToken {
+		writeJSONError(w, http.StatusUnauthorized, "invalid_token", "token rejected")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "tokenSeq": seq})
+}
+
+func handleConfigureProtected(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		MinToken int `json:"minToken"`
+		Status   int `json:"status"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTokenRequestBytes)).Decode(&body); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "expected {\"minToken\": N, \"status\": S}")
+		return
+	}
+	mu.Lock()
+	protectedMinToken, protectedStatus = body.MinToken, body.Status
+	mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// issuedTokenSeq reads the sequence number from "Bearer mock-token-<n>-issued-<t>".
+func issuedTokenSeq(authorization string) (int, bool) {
+	rest, ok := strings.CutPrefix(authorization, "Bearer mock-token-")
+	if !ok {
+		return 0, false
+	}
+	n, _, ok := strings.Cut(rest, "-")
+	if !ok {
+		return 0, false
+	}
+	seq, err := strconv.Atoi(n)
+	return seq, err == nil
 }
