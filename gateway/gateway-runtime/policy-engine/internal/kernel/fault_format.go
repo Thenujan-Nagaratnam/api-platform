@@ -21,6 +21,7 @@ package kernel
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -51,6 +52,11 @@ func (ec *PolicyExecutionContext) formatFaultResponse(
 	ctx context.Context,
 	immResp policy.ImmediateResponse,
 ) policy.ImmediateResponse {
+	if ec.llmSuccessKept(immResp.StatusCode) {
+		slog.DebugContext(ctx, "Error formatting skipped",
+			"request_id", ec.requestID, "route_key", ec.routeKey, "reason", "success status on an LLM route")
+		return immResp
+	}
 	decision := faultformat.ShouldFormat(errorFormatRegistry,
 		ec.faultFormatInput(ec.errorFor(immResp.Fault), immResp.StatusCode,
 			immResp.Fault != nil && !ec.isEngineFailure()))
@@ -295,6 +301,17 @@ func (ec *PolicyExecutionContext) llmOpenAIErrors() bool {
 	return ec.server != nil && ec.server.llmOpenAIErrors &&
 		slices.Contains(faultformat.OpenAIErrorKinds(), ec.apiKind()) &&
 		!faultformat.IsRouteFormat(ec.errorFormat)
+}
+
+// llmSuccessKept reports whether an LLM route in the OpenAI format keeps a response whose
+// status is not an error, though a policy described a fault on it.
+//
+// The status cannot be made an error here, so an envelope would reach the client as a
+// successful response it cannot read. A translator that ends a buffered provider stream with
+// an exception is the usual case: its body already carries the provider's error as an SSE
+// event, and the fault it declares is for the fault entries and analytics, which still run.
+func (ec *PolicyExecutionContext) llmSuccessKept(status int) bool {
+	return ec.llmOpenAIErrors() && status > 0 && status < http.StatusBadRequest
 }
 
 // openAIPolicyBodyFault is faultformat.OpenAIPolicyBodyFault, always false off an OpenAI route.
