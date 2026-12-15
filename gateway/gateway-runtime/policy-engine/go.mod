@@ -65,3 +65,4 @@ require (
 )
 
 replace github.com/wso2/api-platform/common => ../../../common
+replace github.com/wso2/api-platform/sdk/core => github.com/Thenujan-Nagaratnam/api-platform/sdk/core v0.5.2-rfc9535.2
